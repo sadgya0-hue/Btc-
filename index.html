@@ -406,7 +406,7 @@
       }
       $('roundReason').textContent = window.reason;
       $('roundEntryVal').textContent = window.startPrice
-        ? `$${window.startPrice.toFixed(2)} • ${new Date(roundStart).toISOString().slice(11, 16)} UTC`
+        ? `$${window.startPrice.toFixed(2)} • ${new Date(roundStart).toISOString().slice(11, 16)} UTC • ${app.roundCandle?.source || 'feed open'}`
         : 'Waiting for verified candle open';
       const nextOpen = roundStart + duration;
       $('roundOpenClock').textContent = now < roundStart
@@ -860,7 +860,22 @@
         ]);
         const now = Date.now();
         const roundStart = Math.floor(now / durations['5m']) * durations['5m'];
-        app.roundCandle = roundMarket.candles?.find(c => c.time === roundStart) || null;
+        const oneMinuteCandles = oneMinuteMarket.candles || [];
+        const fiveMinuteCandles = roundMarket.candles || [];
+        const fifteenMinuteCandles = fifteenMinuteMarket.candles || [];
+        const roundMinuteOpen = oneMinuteCandles.find(
+          candle => candle.time === roundStart
+        );
+        const fiveMinuteOpen = fiveMinuteCandles.find(
+          candle => candle.time === roundStart
+        );
+        app.roundCandle = fiveMinuteOpen ? {
+          ...fiveMinuteOpen,
+          source: '5m candle open'
+        } : (roundMinuteOpen ? {
+          ...roundMinuteOpen,
+          source: '1m candle open'
+        } : null);
         const completedCandles = (data, interval) => data.candles?.filter(
           candle => candle.time + durations[interval] <= now
         ) || [];
@@ -869,30 +884,32 @@
           '5m': completedCandles(roundMarket, '5m'),
           '15m': completedCandles(fifteenMinuteMarket, '15m')
         };
-        const active5m = roundMarket.candles?.find(
+        const active5m = fiveMinuteCandles.find(
           candle => candle.time === roundStart
         );
-        const active15m = fifteenMinuteMarket.candles?.find(
+        const active15m = fifteenMinuteCandles.find(
           candle => candle.time <= now && now < candle.time + durations['15m']
         );
         if (
           app.liveConnected &&
           app.roundCandle?.open > 0 &&
-          Number.isFinite(active5m?.close) &&
-          Number.isFinite(active15m?.close)
+          app.lastPrice > 0
         ) {
           app.roundAnalysis = calculateRoundSignal(
             roundCandles,
             app.roundCandle.open,
-            active5m.close,
-            active15m.close
+            Number.isFinite(active5m?.close) ? active5m.close : app.lastPrice,
+            Number.isFinite(active15m?.close) ? active15m.close : app.lastPrice
           );
+          app.roundAnalysis.priceSource = active5m && active15m
+            ? 'live 5m/15m candles'
+            : 'live quote fallback for forming 5m/15m candles';
           app.roundAnalysisAt = now;
           app.roundAnalysisReason = app.roundAnalysis.reason;
         } else {
           app.roundAnalysis = null;
           app.roundAnalysisReason = app.liveConnected
-            ? 'Cannot verify the exact round open or live 5m/15m candle prices.'
+            ? 'Cannot verify the exact round open from either the 5m or 1m candle feed.'
             : 'Live price feed is offline or stale.';
         }
         const candles = market.candles?.filter(c => c.time + durations[tf] <= Date.now()) || [];
