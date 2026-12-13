@@ -1,6 +1,8 @@
 # BTC Perps Live Signal Bot
 
-A mobile-friendly BTCUSDT perpetuals dashboard for 1m, 5m, 15m, and 1h timeframes. It calculates UT Bot ATR trailing stops, EMA 9/21, RSI 14, MACD, confidence, ATR-based levels, and paper PnL. A separate UP/DOWN call is issued for each 5-minute market candle when fresh price and indicator data are available; it uses that candle's open and settles against its close. 1m calls need 2 of 4 indicators; 5m trend is a confidence signal, not a blocker. Longer timeframes need 3 of 4 plus next-timeframe confirmation. Paper positions close automatically after 10 minutes.
+A mobile-friendly BTCUSDT dashboard for 1m, 5m, 15m, and 1h. Each five-minute UTC window locks to the exact open of the displayed exchange candle. During the first 30 seconds it can issue UP/DOWN only with aligned 1m/5m/15m EMA trends, at least 75% agreement across momentum indicators, adequate ATR, and non-flat price deltas; otherwise it displays NO CALL and the blocker reason. A manual Lockdown control blocks new calls. The dashboard settles its own estimate using its displayed price feed. Polymarket's five-minute BTC market uses Chainlink BTC/USD at window close, with ties resolving UP; the dashboard feed and start price can differ from Chainlink.
+
+The confidence display is a heuristic indicator-agreement score, not a calibrated probability or guarantee of accuracy. Paper positions close automatically after 10 minutes.
 
 ## Run locally
 

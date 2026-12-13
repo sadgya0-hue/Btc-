@@ -22,15 +22,31 @@
     }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); padding: 12px; -webkit-font-smoothing: antialiased; }
-    .container { max-width: 600px; margin: 0 auto; display: grid; gap: 12px; }
+    .container { max-width: 900px; min-height: calc(100dvh - 24px); margin: 0 auto; display: grid; grid-template-rows: auto 1fr auto; gap: 12px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
     .header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+    .status-actions { display: flex; gap: 6px; }
+    .status-actions button { width: auto; padding: 7px 9px; font-size: 0.72rem; white-space: nowrap; }
+    .status-reason { color: var(--muted); font-size: 0.78rem; line-height: 1.4; margin: 8px 0 0; overflow-wrap: anywhere; }
     .title { font-size: 1.05rem; font-weight: 700; margin: 0; }
     .sub { font-size: 0.75rem; color: var(--muted); margin-top: 3px; }
     .pill { padding: 6px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 800; letter-spacing: 0.4px; }
     .pill.long { background: var(--green-bg); color: var(--green); border: 1px solid rgba(34,197,94,0.4); }
     .pill.short { background: var(--red-bg); color: var(--red); border: 1px solid rgba(239,68,68,0.4); }
     .pill.neutral { background: var(--amber-bg); color: var(--amber); border: 1px solid rgba(245,158,11,0.4); }
+    .round-card { margin-top: 12px; padding: 14px; border: 1px solid #334155; border-radius: 12px; background: linear-gradient(145deg, #121c2a, #0d1117); }
+    .round-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .round-title { font-size: 0.78rem; color: var(--muted); font-weight: 800; letter-spacing: 0.08em; }
+    .round-call { margin-top: 8px; font-size: clamp(1.7rem, 8vw, 2.4rem); line-height: 1.1; font-weight: 900; letter-spacing: 0.02em; }
+    .round-call.long { color: var(--green); }
+    .round-call.short { color: var(--red); }
+    .round-call.neutral { color: var(--amber); }
+    .round-reason { min-height: 1.2em; margin: 6px 0 10px; color: var(--muted); font-size: 0.82rem; line-height: 1.4; }
+    .round-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+    .round-metric { background: rgba(4, 8, 14, 0.55); border: 1px solid var(--border); border-radius: 9px; padding: 9px; min-width: 0; }
+    .round-metric .metric-val { overflow-wrap: anywhere; }
+    .section-title { margin: 14px 0 0; color: var(--muted); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
 
     .price-banner {
       display: flex; justify-content: space-between; align-items: baseline;
@@ -57,12 +73,28 @@
     .metric-val { font-size: 0.95rem; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
 
     .btn-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 12px; }
+    .log-card { display: flex; flex-direction: column; min-height: 260px; }
     .log-box {
       background: var(--card-inner); border: 1px solid var(--border); border-radius: 9px;
-      padding: 10px; max-height: 170px; overflow-y: auto; font-size: 0.78rem;
+      padding: 10px; min-height: 210px; flex: 1; overflow-y: auto; font-size: 0.78rem;
       display: grid; gap: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
     .disclaimer { font-size: 0.72rem; color: var(--muted); line-height: 1.4; }
+    @media (max-width: 520px) {
+      body { padding: 8px; }
+      .container { min-height: calc(100dvh - 16px); gap: 8px; }
+      .card { padding: 11px; }
+      .status-row { flex-wrap: wrap; }
+      .status-actions { width: 100%; }
+      .status-actions button { flex: 1; }
+      .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .controls > :first-child { grid-column: span 2; }
+      .round-metrics { gap: 6px; }
+      .metric { padding: 8px; }
+      .btn-row { gap: 6px; }
+      .log-card { min-height: 42dvh; }
+      .log-box { min-height: 34dvh; }
+    }
   </style>
 </head>
 <body>
@@ -73,8 +105,17 @@
           <h1 class="title">BTCUSDT Perps Live Bot</h1>
           <div class="sub" id="feedStatus">Connecting to live BTC price feed...</div>
         </div>
-        <span class="pill neutral" id="signalBadge">SCANNING</span>
       </div>
+
+      <div class="status-row">
+        <span class="pill neutral" id="connectionBadge">CONNECTING</span>
+        <span class="pill neutral" id="signalBadge">SCANNING</span>
+        <div class="status-actions">
+          <button id="lockdownBtn">Lockdown OFF</button>
+          <button id="resetStatusBtn">Reset status</button>
+        </div>
+      </div>
+      <p class="status-reason" id="statusReason" aria-live="polite">Status: waiting for live feed and market data.</p>
 
       <div class="price-banner">
         <div>
@@ -87,25 +128,48 @@
         </div>
       </div>
 
-      <div class="grid-2">
-        <div class="metric">
-          <div class="metric-label">NEXT 5-MINUTE CALL</div>
-          <div class="metric-val"><span class="pill neutral" id="roundCallVal">WAITING</span></div>
+      <div class="round-card">
+        <div class="round-heading">
+          <span class="round-title">5-MINUTE UTC WINDOW</span>
+          <span class="metric-label" id="roundConfidenceVal">Model confidence: --</span>
         </div>
-        <div class="metric">
-          <div class="metric-label">ROUND START PRICE</div>
-          <div class="metric-val" id="roundEntryVal">--</div>
+        <div class="round-call neutral" id="roundCallVal" aria-live="polite">NO CALL</div>
+        <p class="round-reason" id="roundReason">Waiting for the next aligned 5-minute window.</p>
+        <div class="round-metrics">
+          <div class="round-metric">
+            <div class="metric-label">LOCKED FEED OPEN / STRIKE PROXY</div>
+            <div class="metric-val" id="roundEntryVal">--</div>
+          </div>
+          <div class="round-metric">
+            <div class="metric-label">5M DELTA VS ROUND OPEN</div>
+            <div class="metric-val" id="roundDelta5Val">--</div>
+          </div>
+          <div class="round-metric">
+            <div class="metric-label">15M DELTA VS ROUND OPEN</div>
+            <div class="metric-val" id="roundDelta15Val">--</div>
+          </div>
+          <div class="round-metric">
+            <div class="metric-label">WINDOW OPEN / NEXT OPEN</div>
+            <div class="metric-val" id="roundOpenClock">--</div>
+          </div>
+          <div class="round-metric">
+            <div class="metric-label">ENTRY CUTOFF</div>
+            <div class="metric-val" id="roundCutoffClock">--</div>
+          </div>
+          <div class="round-metric">
+            <div class="metric-label">SETTLEMENT</div>
+            <div class="metric-val" id="roundSettleClock">--</div>
+          </div>
+          <div class="round-metric">
+            <div class="metric-label">LAST ROUND RESULT</div>
+            <div class="metric-val" id="roundResultVal">--</div>
+          </div>
         </div>
-        <div class="metric">
-          <div class="metric-label">TIME TO SETTLEMENT</div>
-          <div class="metric-val" id="roundClockVal">--</div>
-        </div>
-        <div class="metric">
-          <div class="metric-label">LAST ROUND RESULT</div>
-          <div class="metric-val" id="roundResultVal">--</div>
-        </div>
+        <p class="round-reason" id="roundTechnicalVal">1m / 5m / 15m indicators loading.</p>
+        <p class="sub">Polymarket 5-minute BTC markets settle using Chainlink BTC/USD at window close; ties resolve UP. This dashboard uses its displayed feed, which may differ from Chainlink.</p>
       </div>
 
+      <div class="section-title">Signal Controls</div>
       <div class="controls">
         <div>
           <label for="tfSelect">Timeframe</label>
@@ -126,6 +190,7 @@
         </div>
       </div>
 
+      <div class="section-title">Indicators & Position</div>
       <div class="grid-2">
         <div class="metric">
           <div class="metric-label">UT Bot Trail (ATR 10)</div>
@@ -161,11 +226,11 @@
 
       <div class="btn-row" style="grid-template-columns: 1fr 1fr; margin-top: 8px;">
         <button class="btn-primary" id="refreshBtn">Refresh Now</button>
-        <button id="autoBtn">Auto: ON (10s)</button>
+        <button id="autoBtn">Auto: ON (5s)</button>
       </div>
     </div>
 
-    <div class="card">
+    <div class="card log-card">
       <div class="header" style="margin-bottom: 8px;">
         <span style="font-size: 0.85rem; font-weight: 700;">Live Signal & Execution Log</span>
         <button id="clearLogBtn" style="width: auto; padding: 4px 8px; font-size: 0.72rem;">Clear</button>
@@ -174,7 +239,7 @@
     </div>
 
     <div class="disclaimer">
-      1m calls need 2 of 4 indicators; 5m trend is shown as context, not a blocker. Longer timeframes need 3 of 4 plus next-timeframe confirmation. Lower-confidence calls can be wrong. Paper trading only; no real orders are placed.
+      Round calls are evaluated during the first 30 seconds of each UTC 5-minute window and require aligned 1m/5m/15m trends, at least 75% indicator agreement, adequate ATR, and non-flat price deltas. The displayed confidence is a heuristic agreement score, not calibrated odds. Paper trading only; no real orders are placed.
     </div>
   </div>
 
@@ -182,6 +247,7 @@
     const app = {
       auto: true,
       timer: null,
+      evaluating: false,
       quoteTimer: null,
       lastPrice: 0,
       lastSignal: 'NEUTRAL',
@@ -190,10 +256,13 @@
       marketSource: '',
       reconnectTimer: null,
       roundTimer: null,
-      currentRound: null,
-      lastRoundStart: null,
+      window: null,
       lastRoundResult: '--',
-      latestDecision: null,
+      roundAnalysis: null,
+      roundAnalysisAt: 0,
+      roundAnalysisReason: 'Loading 1m, 5m, and 15m market data.',
+      lockdown: false,
+      statusReason: 'Waiting for live feed and market data.',
       lastPriceAt: 0,
       roundCandle: null,
       atr: 0,
@@ -221,96 +290,140 @@
       return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
     }
 
+    function setStatusReason(reason) {
+      app.statusReason = reason;
+      $('statusReason').textContent = app.lockdown
+        ? 'Lockdown enabled: new 5-minute calls are blocked until Reset status is selected.'
+        : reason;
+    }
+
+    function renderLockdown() {
+      const button = $('lockdownBtn');
+      button.textContent = app.lockdown ? 'Lockdown ON' : 'Lockdown OFF';
+      button.className = app.lockdown ? 'btn-short' : '';
+      $('statusReason').textContent = app.lockdown
+        ? 'Lockdown enabled: new 5-minute calls are blocked until Reset status is selected.'
+        : app.statusReason;
+    }
+
     function updateFiveMinuteRound() {
       const now = Date.now();
       const duration = 5 * 60 * 1000;
+      const cutoffOffset = 45 * 1000;
+      const callWindow = 30 * 1000;
       const roundStart = Math.floor(now / duration) * duration;
+      const roundEnd = roundStart + duration;
+      const entryCutoff = roundEnd - cutoffOffset;
 
-      if (app.currentRound && !app.currentRound.settled && now >= app.currentRound.endsAt) {
-        if (app.liveConnected && now - app.lastPriceAt <= 5000) {
-          const result = app.lastPrice > app.currentRound.startPrice
-            ? 'UP'
-            : app.lastPrice < app.currentRound.startPrice ? 'DOWN' : 'FLAT';
-          const outcome = result === 'FLAT'
-            ? 'PUSH'
-            : result === app.currentRound.direction ? 'WIN' : 'LOSS';
-          app.lastRoundResult = `${outcome} • ${result} • $${app.lastPrice.toFixed(2)}`;
-          log(`5M RESULT ${app.currentRound.direction}: ${outcome} @ $${app.lastPrice.toFixed(2)}`);
+      if (app.window && app.window.startTime < roundStart && !app.window.settled) {
+        const freshPrice = app.liveConnected && now - app.lastPriceAt <= 5000;
+        if (app.window.startPrice && freshPrice) {
+          const settledDirection = app.lastPrice >= app.window.startPrice ? 'UP' : 'DOWN';
+          const outcome = app.window.direction
+            ? settledDirection === app.window.direction ? 'WIN' : 'LOSS'
+            : 'NO CALL';
+          app.lastRoundResult = `${outcome} • ${settledDirection} • $${app.lastPrice.toFixed(2)} (feed estimate)`;
+          log(`5M SETTLEMENT ${outcome} • displayed feed ${settledDirection} @ $${app.lastPrice.toFixed(2)}; Chainlink is authoritative on Polymarket`);
         } else {
-          app.lastRoundResult = 'NO RESULT • live price unavailable';
+          app.lastRoundResult = 'NO RESULT • price feed unavailable';
         }
-        app.currentRound.settled = true;
+        app.window.settled = true;
       }
 
-      if (app.currentRound && app.currentRound.startTime < roundStart) {
-        app.currentRound = null;
-      }
-
-      const withinStartWindow = now - roundStart <= 30000;
-      const freshPrice = app.liveConnected && now - app.lastPriceAt <= 3000;
-      const roundCandle = app.roundCandle;
-      if (
-        !app.currentRound &&
-        app.lastRoundStart !== roundStart &&
-        withinStartWindow &&
-        freshPrice
-      ) {
-        const decision = app.latestDecision;
-        const candleOpen = roundCandle?.time === roundStart &&
-          Number.isFinite(roundCandle.open) &&
-          roundCandle.open > 0
-          ? roundCandle.open
-          : app.lastPrice;
-        let direction;
-        let confidence;
-        let quality;
-        if (decision) {
-          direction = decision.score > 0
-            ? 'UP'
-            : decision.score < 0
-              ? 'DOWN'
-              : decision.trend === 'LONG'
-                ? 'UP'
-                : decision.trend === 'SHORT'
-                  ? 'DOWN'
-                  : decision.ema9 >= decision.ema21 ? 'UP' : 'DOWN';
-          confidence = decision.confirmed
-            ? Math.min(95, decision.rawConfidence + 5)
-            : Math.min(59, decision.rawConfidence);
-          quality = decision.confirmed ? 'CONFIRMED' : 'LOW CONF';
-        } else {
-          direction = app.lastPrice >= candleOpen ? 'UP' : 'DOWN';
-          confidence = 50;
-          quality = 'LIVE';
-        }
-        app.currentRound = {
+      if (!app.window || app.window.startTime !== roundStart) {
+        app.window = {
           startTime: roundStart,
-          endsAt: roundStart + duration,
-          startPrice: candleOpen,
-          direction,
-          confidence,
-          quality,
-          settled: false
+          endTime: roundEnd,
+          entryCutoff,
+          startPrice: null,
+          direction: null,
+          confidence: null,
+          reason: 'Waiting for the exact 5-minute candle open.',
+          settled: false,
+          closed: false
         };
-        app.lastRoundStart = roundStart;
-        log(`5M CALL ${direction} @ $${candleOpen.toFixed(2)} (${confidence}% ${quality})`);
+      }
+      const window = app.window;
+      const elapsed = now - roundStart;
+      if (
+        !window.startPrice &&
+        app.roundCandle?.time === roundStart &&
+        Number.isFinite(app.roundCandle.open) &&
+        app.roundCandle.open > 0
+      ) {
+        window.startPrice = app.roundCandle.open;
+        log(`5M WINDOW OPEN @ $${window.startPrice.toFixed(2)} UTC`);
+      }
+
+      const freshPrice = app.liveConnected && now - app.lastPriceAt <= 3000;
+      if (!window.direction && !window.closed) {
+        if (app.lockdown) {
+          window.reason = 'Lockdown enabled; call blocked until reset.';
+          window.closed = true;
+        } else if (elapsed > callWindow) {
+          window.reason = `No call: entry signal was not ready in the first ${callWindow / 1000} seconds.`;
+          window.closed = true;
+          log(`5M NO CALL • ${window.reason}`);
+        } else if (!window.startPrice) {
+          window.reason = 'No call yet: waiting for the exact 5-minute candle open from the market feed.';
+        } else if (!freshPrice) {
+          window.reason = 'No call yet: live price feed is offline or stale.';
+        } else if (!app.roundAnalysis || now - app.roundAnalysisAt > 20000) {
+          window.reason = `No call yet: ${app.roundAnalysisReason || 'multi-timeframe data is stale.'}`;
+        } else if (!app.roundAnalysis.direction) {
+          window.reason = `NO CALL: ${app.roundAnalysis.reason}`;
+          if (elapsed >= callWindow) window.closed = true;
+        } else {
+          window.direction = app.roundAnalysis.direction;
+          window.confidence = app.roundAnalysis.confidence;
+          window.reason = `Signal agreement ${window.confidence}% (heuristic, not a probability); entry locked for this window.`;
+          log(`5M CALL ${window.direction} @ $${window.startPrice.toFixed(2)} (${window.confidence}% agreement)`);
+        }
       }
 
       const callBadge = $('roundCallVal');
-      if (app.currentRound && app.currentRound.startTime === roundStart) {
-        const suffix = app.currentRound.settled ? ' • SETTLED' : '';
-        callBadge.textContent = `${app.currentRound.direction} • ${app.currentRound.quality} • ${app.currentRound.confidence}%${suffix}`;
-        callBadge.className = `pill ${app.currentRound.direction === 'UP' ? 'long' : 'short'}`;
-        $('roundEntryVal').textContent = `$${app.currentRound.startPrice.toFixed(2)} • ${new Date(app.currentRound.startTime).toLocaleTimeString()}`;
-        $('roundClockVal').textContent = app.currentRound.settled
-          ? 'Settled'
-          : `Expires in ${formatCountdown(app.currentRound.endsAt - now)}`;
+      if (window.direction) {
+        callBadge.textContent = window.direction;
+        callBadge.className = `round-call ${window.direction === 'UP' ? 'long' : 'short'}`;
+        $('roundConfidenceVal').textContent = `Model confidence: ${window.confidence}%*`;
       } else {
-        const nextStart = roundStart + duration;
-        callBadge.textContent = app.liveConnected ? 'NEXT CALL' : 'LIVE PRICE REQUIRED';
-        callBadge.className = 'pill neutral';
-        $('roundEntryVal').textContent = `Next start ${new Date(nextStart).toLocaleTimeString()}`;
-        $('roundClockVal').textContent = `Starts in ${formatCountdown(nextStart - now)}`;
+        callBadge.textContent = 'NO CALL';
+        callBadge.className = 'round-call neutral';
+        const agreement = Number.isFinite(app.roundAnalysis?.confidence)
+          ? `${app.roundAnalysis.confidence}%`
+          : '--';
+        $('roundConfidenceVal').textContent = `Model confidence: ${agreement}*`;
+      }
+      $('roundReason').textContent = window.reason;
+      $('roundEntryVal').textContent = window.startPrice
+        ? `$${window.startPrice.toFixed(2)} • ${new Date(roundStart).toISOString().slice(11, 16)} UTC`
+        : 'Waiting for verified candle open';
+      const nextOpen = roundStart + duration;
+      $('roundOpenClock').textContent = now < roundStart
+        ? `Opens in ${formatCountdown(roundStart - now)}`
+        : `Opened ${new Date(roundStart).toISOString().slice(11, 16)} UTC • next in ${formatCountdown(nextOpen - now)}`;
+      $('roundCutoffClock').textContent = now < entryCutoff
+        ? `In ${formatCountdown(entryCutoff - now)}`
+        : 'Closed for this window';
+      $('roundSettleClock').textContent = now < roundEnd
+        ? `In ${formatCountdown(roundEnd - now)}`
+        : 'Settled';
+      const roundDelta5 = app.roundAnalysis?.roundDelta5;
+      const roundDelta15 = app.roundAnalysis?.roundDelta15;
+      $('roundDelta5Val').textContent = Number.isFinite(roundDelta5)
+        ? `${(roundDelta5 * 100).toFixed(3)}%`
+        : '--';
+      $('roundDelta15Val').textContent = Number.isFinite(roundDelta15)
+        ? `${(roundDelta15 * 100).toFixed(3)}%`
+        : '--';
+      const snapshots = app.roundAnalysis?.snapshots;
+      if (snapshots) {
+        const label = value => value > 0 ? 'UP' : value < 0 ? 'DOWN' : 'FLAT';
+        $('roundTechnicalVal').textContent =
+          `EMA trend 1m/5m/15m: ${label(snapshots['1m'].trend)} / ${label(snapshots['5m'].trend)} / ${label(snapshots['15m'].trend)} • ` +
+          `MACD 1m/5m: ${label(snapshots['1m'].macd)} / ${label(snapshots['5m'].macd)} • RSI 1m ${snapshots['1m'].rsi.toFixed(1)} • ATR 1m ${(snapshots['1m'].atr / window.startPrice * 100).toFixed(3)}%`;
+      } else {
+        $('roundTechnicalVal').textContent = app.roundAnalysisReason;
       }
       $('roundResultVal').textContent = app.lastRoundResult;
     }
@@ -344,6 +457,8 @@
             app.liveSource = quote.source;
             app.lastPrice = price;
             app.lastPriceAt = Date.now();
+            $('connectionBadge').textContent = `LIVE • ${quote.source}`;
+            $('connectionBadge').className = 'pill long';
             updateLivePriceUI();
             updateSuggestedLevels();
             updatePositionUI();
@@ -351,6 +466,11 @@
             $('feedStatus').textContent = `Live price via ${quote.source} • Updated ${new Date(quote.updatedAt).toLocaleTimeString()}`;
           } catch (error) {
             app.liveConnected = false;
+            $('connectionBadge').textContent = 'FEED OFFLINE';
+            $('connectionBadge').className = 'pill neutral';
+            app.roundAnalysis = null;
+            app.roundAnalysisReason = `Data feed issue: ${error.message}`;
+            setStatusReason(app.roundAnalysisReason);
             $('feedStatus').textContent = `Price feed error: ${error.message}`;
           } finally {
             app.quoteTimer = setTimeout(refreshServerPrice, 1000);
@@ -415,6 +535,8 @@
           app.liveSource = feed.source;
           app.lastPrice = price;
           app.lastPriceAt = Date.now();
+          $('connectionBadge').textContent = `LIVE • ${feed.source}`;
+          $('connectionBadge').className = 'pill long';
           updateLivePriceUI();
           updateSuggestedLevels();
           updatePositionUI();
@@ -425,6 +547,11 @@
         socket.onclose = () => {
           if (app.feedSocket !== socket) return;
           app.liveConnected = false;
+          $('connectionBadge').textContent = 'FEED OFFLINE';
+          $('connectionBadge').className = 'pill neutral';
+          app.roundAnalysis = null;
+          app.roundAnalysisReason = 'Data feed issue: live price connection closed.';
+          setStatusReason(app.roundAnalysisReason);
           feedIndex = (feedIndex + 1) % feeds.length;
           $('feedStatus').textContent = `Live feed disconnected; trying ${feeds[feedIndex].source}...`;
           app.reconnectTimer = setTimeout(connect, 3000);
@@ -487,6 +614,117 @@
       return { trail, dir };
     }
 
+    function calculateRoundSignal(candlesByInterval, roundStartPrice, delta5Price, delta15Price) {
+      const snapshots = {};
+      for (const interval of ['1m', '5m', '15m']) {
+        const candles = candlesByInterval[interval];
+        if (!candles || candles.length < 30) {
+          return { direction: null, reason: `${interval} candle data is incomplete.` };
+        }
+        const closes = candles.map(candle => candle.close);
+        const ema9 = calcEMA(closes, 9).at(-1);
+        const ema21 = calcEMA(closes, 21).at(-1);
+        const ema12 = calcEMA(closes, 12);
+        const ema26 = calcEMA(closes, 26);
+        const macd = ema12.map((value, index) => value - ema26[index]);
+        const macdSignal = calcEMA(macd, 9);
+        const macdHist = macd.at(-1) - macdSignal.at(-1);
+        snapshots[interval] = {
+          trend: ema9 > ema21 && closes.at(-1) > ema21 ? 1
+            : ema9 < ema21 && closes.at(-1) < ema21 ? -1 : 0,
+          macd: macdHist > 0 ? 1 : macdHist < 0 ? -1 : 0,
+          rsi: calcRSI(closes, 14),
+          atr: calcATR(candles, 10),
+          ema9,
+          ema21,
+          macdHist
+        };
+      }
+
+      const volatility = snapshots['1m'].atr / roundStartPrice;
+      if (!Number.isFinite(volatility) || volatility < 0.00004) {
+        return { direction: null, reason: 'Choppy/flat market: 1m ATR is below the volatility floor.' };
+      }
+      if (volatility > 0.004) {
+        return { direction: null, reason: 'Volatility shock: 1m ATR is above the call safety limit.' };
+      }
+
+      const roundDelta5 = (delta5Price - roundStartPrice) / roundStartPrice;
+      const roundDelta15 = (delta15Price - roundStartPrice) / roundStartPrice;
+      if (!Number.isFinite(roundDelta5) || !Number.isFinite(roundDelta15)) {
+        return { direction: null, reason: 'Data feed issue: 5m or 15m delta is unavailable.' };
+      }
+      const delta5Threshold = Math.max(0.00002, volatility * 0.05);
+      const delta15Threshold = Math.max(0.00004, volatility * 0.1);
+      const delta5 = Math.abs(roundDelta5) >= delta5Threshold ? Math.sign(roundDelta5) : 0;
+      const delta15 = Math.abs(roundDelta15) >= delta15Threshold ? Math.sign(roundDelta15) : 0;
+      if (!delta5 || !delta15) {
+        return {
+          direction: null,
+          reason: `Choppy/flat move from round open (5m ${(roundDelta5 * 100).toFixed(3)}%, 15m ${(roundDelta15 * 100).toFixed(3)}%); waiting for delta agreement.`,
+          roundDelta5,
+          roundDelta15,
+          snapshots
+        };
+      }
+
+      const rsi1 = snapshots['1m'].rsi;
+      const rsiVote = rsi1 >= 55 ? 1 : rsi1 <= 45 ? -1 : 0;
+      const votes = [
+        snapshots['1m'].trend,
+        snapshots['5m'].trend,
+        snapshots['15m'].trend,
+        snapshots['1m'].macd,
+        snapshots['5m'].macd,
+        rsiVote,
+        delta5,
+        delta15
+      ];
+      const trendVotes = votes.slice(0, 3);
+      if (!trendVotes.every(vote => vote !== 0 && vote === trendVotes[0])) {
+        return {
+          direction: null,
+          reason: 'Multi-timeframe disagreement: 1m, 5m, and 15m EMA trend must agree.'
+        };
+      }
+
+      const bullish = votes.filter(vote => vote > 0).length;
+      const bearish = votes.filter(vote => vote < 0).length;
+      const direction = bullish > bearish ? 'UP' : bearish > bullish ? 'DOWN' : null;
+      const aligned = direction === 'UP' ? bullish : bearish;
+      const confidence = Math.round(aligned / votes.length * 100);
+      if (!direction || direction !== (trendVotes[0] > 0 ? 'UP' : 'DOWN')) {
+        return {
+          direction: null,
+          confidence,
+          reason: 'Low confidence: indicator votes conflict with the aligned timeframe trend.',
+          roundDelta5,
+          roundDelta15,
+          snapshots
+        };
+      }
+      if (confidence < 75) {
+        return {
+          direction: null,
+          confidence,
+          reason: `Low confidence: ${confidence}% signal agreement is below the 75% threshold.`,
+          roundDelta5,
+          roundDelta15,
+          snapshots
+        };
+      }
+
+      return {
+        direction,
+        confidence,
+        reason: `${confidence}% directional agreement; 1m/5m/15m trend, MACD/RSI and round-open deltas aligned.`,
+        roundDelta5,
+        roundDelta15,
+        volatility,
+        snapshots
+      };
+    }
+
     function updatePositionUI() {
       const lev = Math.max(1, Number($('levInput').value) || 20);
       let unrealized = 0;
@@ -539,6 +777,8 @@
     }
 
     async function fetchAndEvaluate() {
+      if (app.evaluating) return;
+      app.evaluating = true;
       const tf = $('tfSelect').value;
       const keyVal = Math.max(0.1, Number($('utKey').value) || 1);
 
@@ -583,14 +823,50 @@
           if (!marketRequests.has(interval)) marketRequests.set(interval, getMarket(interval));
           return marketRequests.get(interval);
         };
-        const [market, confirmMarket, roundMarket] = await Promise.all([
+        const [market, confirmMarket, roundMarket, oneMinuteMarket, fifteenMinuteMarket] = await Promise.all([
           getCachedMarket(tf),
           getCachedMarket(confirmTf),
-          getCachedMarket('5m')
+          getCachedMarket('5m'),
+          getCachedMarket('1m'),
+          getCachedMarket('15m')
         ]);
         const now = Date.now();
         const roundStart = Math.floor(now / durations['5m']) * durations['5m'];
         app.roundCandle = roundMarket.candles?.find(c => c.time === roundStart) || null;
+        const completedCandles = (data, interval) => data.candles?.filter(
+          candle => candle.time + durations[interval] <= now
+        ) || [];
+        const roundCandles = {
+          '1m': completedCandles(oneMinuteMarket, '1m'),
+          '5m': completedCandles(roundMarket, '5m'),
+          '15m': completedCandles(fifteenMinuteMarket, '15m')
+        };
+        const active5m = roundMarket.candles?.find(
+          candle => candle.time === roundStart
+        );
+        const active15m = fifteenMinuteMarket.candles?.find(
+          candle => candle.time <= now && now < candle.time + durations['15m']
+        );
+        if (
+          app.liveConnected &&
+          app.roundCandle?.open > 0 &&
+          Number.isFinite(active5m?.close) &&
+          Number.isFinite(active15m?.close)
+        ) {
+          app.roundAnalysis = calculateRoundSignal(
+            roundCandles,
+            app.roundCandle.open,
+            active5m.close,
+            active15m.close
+          );
+          app.roundAnalysisAt = now;
+          app.roundAnalysisReason = app.roundAnalysis.reason;
+        } else {
+          app.roundAnalysis = null;
+          app.roundAnalysisReason = app.liveConnected
+            ? 'Cannot verify the exact round open or live 5m/15m candle prices.'
+            : 'Live price feed is offline or stale.';
+        }
         const candles = market.candles?.filter(c => c.time + durations[tf] <= Date.now()) || [];
         const confirmCandles = confirmMarket.candles?.filter(
           c => c.time + durations[confirmTf] <= now
@@ -648,16 +924,6 @@
         const confidenceLabel = signal === 'NEUTRAL'
           ? 'WAIT'
           : confirmed ? 'CONFIRMED' : 'LOW CONF';
-        app.latestDecision = {
-          score,
-          candidate,
-          trend,
-          confirmed,
-          rawConfidence,
-          ema9,
-          ema21,
-          evaluatedAt: Date.now()
-        };
 
         const updatedAt = hosted ? new Date(payload.updatedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
         $('feedStatus').textContent = app.liveConnected
@@ -678,10 +944,21 @@
           log(`SIGNAL FLIP → ${signal} @ $${price.toFixed(1)} (${confidence}% ${confidenceLabel})`);
         }
         app.lastSignal = signal;
+        if (signal === 'NEUTRAL') {
+          const reason = candidate === 'NEUTRAL'
+            ? `Signal WAIT: indicator score ${score}/4 is below the ±${requiredScore} threshold.`
+            : `Signal WAIT: ${tf} ${candidate} conflicts with ${confirmTf} trend (${trend}).`;
+          setStatusReason(reason);
+        } else {
+          setStatusReason(`${tf} signal ${signal}; ${confirmed ? 'higher-timeframe trend agrees.' : 'higher-timeframe trend is informational.'}`);
+        }
         updateSuggestedLevels();
         updatePositionUI();
         updateFiveMinuteRound();
       } catch (e) {
+        app.roundAnalysis = null;
+        app.roundAnalysisReason = `Data feed issue: ${e.message}`;
+        setStatusReason(app.roundAnalysisReason);
         $('feedStatus').textContent = app.liveConnected
           ? `Live price via ${app.liveSource} • Indicator feed error: ${e.message}`
           : `Feed error: ${e.message}`;
@@ -690,10 +967,39 @@
         $('confidenceVal').textContent = '--% (WAIT)';
         app.lastSignal = 'NEUTRAL';
         updateSuggestedLevels();
+        updateFiveMinuteRound();
         log(`Error: ${e.message}`);
+      } finally {
+        app.evaluating = false;
       }
     }
 
+    $('lockdownBtn').addEventListener('click', () => {
+      app.lockdown = !app.lockdown;
+      if (app.lockdown && app.window && !app.window.direction) {
+        app.window.closed = true;
+        app.window.reason = 'Lockdown enabled; call blocked until reset.';
+      }
+      if (!app.lockdown) {
+        app.statusReason = 'Lockdown disabled; Reset status to recheck this window, or wait for the next one.';
+      }
+      renderLockdown();
+      log(app.lockdown ? 'LOCKDOWN enabled: new 5-minute calls blocked.' : 'LOCKDOWN disabled.');
+      updateFiveMinuteRound();
+    });
+    $('resetStatusBtn').addEventListener('click', () => {
+      app.lockdown = false;
+      app.statusReason = 'Status reset; waiting for fresh live feed and indicator data.';
+      if (app.window && !app.window.direction && Date.now() - app.window.startTime <= 30000) {
+        app.window.closed = false;
+      } else if (app.window && !app.window.direction && app.window.reason.startsWith('Lockdown enabled')) {
+        app.window.reason = "NO CALL: Lockdown was active during this window's entry period.";
+      }
+      renderLockdown();
+      log('STATUS reset; lockdown cleared and current entry window rechecked.');
+      fetchAndEvaluate();
+      updateFiveMinuteRound();
+    });
     $('refreshBtn').addEventListener('click', fetchAndEvaluate);
     $('tfSelect').addEventListener('change', fetchAndEvaluate);
     $('openLongBtn').addEventListener('click', () => openPaper('LONG'));
@@ -704,17 +1010,18 @@
 
     $('autoBtn').addEventListener('click', () => {
       app.auto = !app.auto;
-      $('autoBtn').textContent = `Auto: ${app.auto ? 'ON (10s)' : 'OFF'}`;
+      $('autoBtn').textContent = `Auto: ${app.auto ? 'ON (5s)' : 'OFF'}`;
       if (app.auto) startTimer();
       else clearInterval(app.timer);
     });
 
     function startTimer() {
       clearInterval(app.timer);
-      app.timer = setInterval(fetchAndEvaluate, 10000);
+      app.timer = setInterval(fetchAndEvaluate, 5000);
     }
 
     log('Bot ready. Connecting live BTC price feed...');
+    renderLockdown();
     fetchAndEvaluate();
     connectLivePrice();
     app.roundTimer = setInterval(updateFiveMinuteRound, 250);
