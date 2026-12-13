@@ -1,6 +1,6 @@
 # BTC Perps Live Signal Bot
 
-A mobile-friendly BTCUSDT perpetuals dashboard for 1m, 5m, 15m, and 1h timeframes. It calculates UT Bot ATR trailing stops, EMA 9/21, RSI 14, MACD, confidence, ATR-based levels, and paper PnL.
+A mobile-friendly BTCUSDT perpetuals dashboard for 1m, 5m, 15m, and 1h timeframes. It calculates UT Bot ATR trailing stops, EMA 9/21, RSI 14, MACD, confidence, ATR-based levels, and paper PnL. The signal badge always displays the score's majority direction; ties retain the last direction or use the EMA trend for the initial call.
 
 ## Run locally
 

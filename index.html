@@ -439,9 +439,13 @@
         score += hist > 0 ? 1 : -1;
         score += rsi > 52 ? 1 : (rsi < 48 ? -1 : 0);
 
-        let signal = 'NEUTRAL';
-        if (score >= 2) signal = 'LONG';
-        else if (score <= -2) signal = 'SHORT';
+        const signal = score > 0
+          ? 'LONG'
+          : score < 0
+            ? 'SHORT'
+            : app.lastSignal === 'LONG' || app.lastSignal === 'SHORT'
+              ? app.lastSignal
+              : ema9 >= ema21 ? 'LONG' : 'SHORT';
 
         const confidence = Math.min(95, Math.round((Math.abs(score) / 4) * 85 + 10));
 
