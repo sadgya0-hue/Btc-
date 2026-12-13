@@ -155,7 +155,7 @@
     </div>
 
     <div class="disclaimer">
-      Calls require 3 of 4 indicators plus next-timeframe trend confirmation; otherwise the signal is WAIT. This cannot guarantee profitable calls. Paper trading only; no real orders are placed.
+      1m calls need 2 of 4 indicators; 5m trend is shown as context, not a blocker. Longer timeframes need 3 of 4 plus next-timeframe confirmation. Lower-confidence calls can be wrong. Paper trading only; no real orders are placed.
     </div>
   </div>
 
@@ -498,19 +498,25 @@
           : confirmEma9 < confirmEma21 && confirmPrice < confirmEma21
             ? 'SHORT'
             : 'NEUTRAL';
-        const signal = candidate !== 'NEUTRAL' && candidate === trend ? candidate : 'NEUTRAL';
+        const confirmed = candidate !== 'NEUTRAL' && candidate === trend;
+        const signal = tf === '1m'
+          ? candidate
+          : confirmed ? candidate : 'NEUTRAL';
 
         const rawConfidence = Math.min(95, Math.round((Math.abs(score) / 4) * 85 + 10));
         const confidence = signal === 'NEUTRAL'
           ? Math.min(59, Math.round(rawConfidence * (candidate === 'NEUTRAL' ? 0.55 : 0.75)))
-          : rawConfidence;
+          : confirmed ? Math.min(95, rawConfidence + 5) : Math.min(59, rawConfidence);
+        const confidenceLabel = signal === 'NEUTRAL'
+          ? 'WAIT'
+          : confirmed ? 'CONFIRMED' : 'LOW CONF';
 
         const updatedAt = hosted ? new Date(payload.updatedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
         $('feedStatus').textContent = app.liveConnected
-          ? `Live price via ${app.liveSource} • ${tf} + ${confirmTf} confirmation`
+          ? `Live price via ${app.liveSource} • ${tf} signal / ${confirmTf} trend ${trend}`
           : `${marketSource} (${tf} + ${confirmTf} confirmation) • Updated ${updatedAt}`;
         updateLivePriceUI();
-        $('confidenceVal').textContent = `${confidence}% (${signal})`;
+        $('confidenceVal').textContent = `${confidence}% (${confidenceLabel})`;
         $('utTrailVal').textContent = `${ut.dir} @ $${ut.trail.toFixed(1)}`;
         $('emaVal').textContent = `${ema9.toFixed(1)} / ${ema21.toFixed(1)}`;
         $('macdVal').textContent = `${hist >= 0 ? '+' : ''}${hist.toFixed(2)}`;
@@ -521,7 +527,7 @@
         badge.className = `pill ${signal.toLowerCase()}`;
 
         if (signal !== app.lastSignal && signal !== 'NEUTRAL') {
-          log(`SIGNAL FLIP → ${signal} @ $${price.toFixed(1)} (Conf: ${confidence}%)`);
+          log(`SIGNAL FLIP → ${signal} @ $${price.toFixed(1)} (${confidence}% ${confidenceLabel})`);
         }
         app.lastSignal = signal;
         updateSuggestedLevels();
