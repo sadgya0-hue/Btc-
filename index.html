@@ -163,6 +163,7 @@
     const app = {
       auto: true,
       timer: null,
+      quoteTimer: null,
       lastPrice: 0,
       lastSignal: 'NEUTRAL',
       liveConnected: false,
@@ -198,6 +199,36 @@
     }
 
     function connectLivePrice() {
+      if (!location.hostname.endsWith('github.io')) {
+        async function refreshServerPrice() {
+          try {
+            const response = await fetch('/api/price', {
+              cache: 'no-store',
+              signal: AbortSignal.timeout(8000)
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const quote = await response.json();
+            const price = Number(quote.price);
+            if (!Number.isFinite(price) || price <= 0) throw new Error('Invalid price response');
+
+            app.liveConnected = true;
+            app.liveSource = quote.source;
+            app.lastPrice = price;
+            updateLivePriceUI();
+            updateSuggestedLevels();
+            updatePositionUI();
+            $('feedStatus').textContent = `Live price via ${quote.source} • Updated ${new Date(quote.updatedAt).toLocaleTimeString()}`;
+          } catch (error) {
+            app.liveConnected = false;
+            $('feedStatus').textContent = `Price feed error: ${error.message}`;
+          }
+        }
+
+        refreshServerPrice();
+        app.quoteTimer = setInterval(refreshServerPrice, 2000);
+        return;
+      }
+
       const feeds = [
         {
           source: 'Binance perpetual mark',

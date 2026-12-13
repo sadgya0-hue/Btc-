@@ -10,6 +10,8 @@ npm start
 
 Open `http://localhost:3000`.
 
-The dashboard uses a direct WebSocket feed for live prices and paper PnL, preferring Binance perpetual mark price with Binance spot and Coinbase fallbacks. Candle-based indicators use public market snapshots refreshed about every five minutes. The GitHub Pages dashboard is at https://sadgya0-hue.github.io/Btc-/.
+For live pricing, deploy the included `render.yaml` blueprint from the repository using Render. Render will provide a URL that serves the dashboard and its same-origin price endpoint. The free instance may sleep when idle and take a short time to wake.
 
-This app does not place real trades or use an exchange account.make a bot with this
+The GitHub Pages version (https://sadgya0-hue.github.io/Btc-/) remains available with a market snapshot refreshed about every five minutes; browser exchange connections may be blocked by some networks.
+
+This app does not place real trades or use an exchange account.

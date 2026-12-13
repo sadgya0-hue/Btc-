@@ -6,6 +6,7 @@ const port = Number(process.env.PORT) || 3000;
 const publicDir = __dirname;
 const allowedIntervals = new Set(["1m", "5m", "15m", "1h"]);
 const marketCache = new Map();
+let priceCache;
 
 function sendJson(res, status, value) {
   res.writeHead(status, {
@@ -42,11 +43,59 @@ async function fetchMarket(interval) {
   throw new Error(lastError);
 }
 
+async function fetchPrice() {
+  const now = Date.now();
+  if (priceCache && now - priceCache.time < 1000) return priceCache.value;
+
+  const providers = [
+    {
+      source: "Binance perpetual mark",
+      url: "https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT",
+      getPrice: data => Number(data.markPrice)
+    },
+    {
+      source: "Binance spot",
+      url: "https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT",
+      getPrice: data => Number(data.price)
+    },
+    {
+      source: "Coinbase BTC-USD",
+      url: "https://api.exchange.coinbase.com/products/BTC-USD/ticker",
+      getPrice: data => Number(data.price)
+    }
+  ];
+
+  const errors = [];
+  for (const provider of providers) {
+    try {
+      const response = await fetch(provider.url, { signal: AbortSignal.timeout(6000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      const price = provider.getPrice(data);
+      if (!Number.isFinite(price) || price <= 0) throw new Error("Invalid price response");
+      const value = { price, source: provider.source, updatedAt: new Date().toISOString() };
+      priceCache = { time: now, value };
+      return value;
+    } catch (error) {
+      errors.push(`${provider.source}: ${error.message}`);
+    }
+  }
+  throw new Error(`All price providers failed (${errors.join("; ")})`);
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
 
   if (req.method === "GET" && url.pathname === "/health") {
     return sendJson(res, 200, { status: "ok" });
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/price") {
+    try {
+      return sendJson(res, 200, await fetchPrice());
+    } catch (error) {
+      return sendJson(res, 502, { error: error.message });
+    }
   }
 
   if (req.method === "GET" && url.pathname === "/api/market") {
