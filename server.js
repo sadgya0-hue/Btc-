@@ -4,7 +4,7 @@ const path = require("path");
 
 const port = Number(process.env.PORT) || 3000;
 const publicDir = __dirname;
-const allowedIntervals = new Set(["1m", "5m", "15m", "1h"]);
+const allowedIntervals = new Set(["1m", "5m", "15m", "1h", "4h"]);
 const marketCache = new Map();
 let priceCache;
 
@@ -45,7 +45,7 @@ async function fetchMarket(interval) {
 
 async function fetchPrice() {
   const now = Date.now();
-  if (priceCache && now - priceCache.time < 1000) return priceCache.value;
+  if (priceCache && now - priceCache.time < 500) return priceCache.value;
 
   const providers = [
     {

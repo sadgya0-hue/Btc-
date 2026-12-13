@@ -155,7 +155,7 @@
     </div>
 
     <div class="disclaimer">
-      Market candles use Binance BTCUSDT perpetuals when available, with Binance spot and Coinbase BTC-USD spot fallbacks. Paper trading is simulated only; no real orders are placed.
+      Calls require 3 of 4 indicators plus next-timeframe trend confirmation; otherwise the signal is WAIT. This cannot guarantee profitable calls. Paper trading only; no real orders are placed.
     </div>
   </div>
 
@@ -192,6 +192,10 @@
 
     function updateSuggestedLevels() {
       if (!app.lastPrice || !app.atr) return;
+      if (app.lastSignal === 'NEUTRAL') {
+        $('levelsVal').textContent = 'WAIT for confirmation';
+        return;
+      }
       const short = app.lastSignal === 'SHORT';
       const sl = short ? app.lastPrice + app.atr * 1.5 : app.lastPrice - app.atr * 1.5;
       const tp = short ? app.lastPrice - app.atr * 3 : app.lastPrice + app.atr * 3;
@@ -221,11 +225,12 @@
           } catch (error) {
             app.liveConnected = false;
             $('feedStatus').textContent = `Price feed error: ${error.message}`;
+          } finally {
+            app.quoteTimer = setTimeout(refreshServerPrice, 1000);
           }
         }
 
         refreshServerPrice();
-        app.quoteTimer = setInterval(refreshServerPrice, 2000);
         return;
       }
 
@@ -400,21 +405,39 @@
           time: +d[0], open: +d[1], high: +d[2], low: +d[3], close: +d[4], vol: +d[5]
         }));
         const hosted = location.hostname.endsWith('github.io');
-        const marketUrl = hosted
-          ? new URL('market.json', location.href)
-          : new URL(`/api/market?interval=${tf}`, location.origin);
-        if (hosted) marketUrl.searchParams.set('t', Date.now());
-        const res = await fetch(marketUrl, { cache: 'no-store' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const payload = await res.json();
-        const snapshot = hosted ? payload.intervals?.[tf] : null;
-        const candles = hosted
-          ? snapshot?.candles
-          : parseBinance(payload).sort((a, b) => a.time - b.time);
-        if (!Array.isArray(candles) || candles.length < 30) {
+        const confirmTf = { '1m': '5m', '5m': '15m', '15m': '1h', '1h': '4h' }[tf];
+        const durations = { '1m': 60000, '5m': 300000, '15m': 900000, '1h': 3600000, '4h': 14400000 };
+        let payload;
+        if (hosted) {
+          const marketUrl = new URL('market.json', location.href);
+          marketUrl.searchParams.set('t', Date.now());
+          const response = await fetch(marketUrl, { cache: 'no-store' });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          payload = await response.json();
+        }
+
+        async function getCandles(interval) {
+          if (hosted) return payload.intervals?.[interval]?.candles;
+          const response = await fetch(`/api/market?interval=${interval}`, {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(8000)
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status} for ${interval}`);
+          return parseBinance(await response.json()).sort((a, b) => a.time - b.time);
+        }
+
+        const [rawCandles, rawConfirmCandles] = await Promise.all([
+          getCandles(tf),
+          getCandles(confirmTf)
+        ]);
+        const candles = rawCandles?.filter(c => c.time + durations[tf] <= Date.now()) || [];
+        const confirmCandles = rawConfirmCandles?.filter(
+          c => c.time + durations[confirmTf] <= Date.now()
+        ) || [];
+        if (candles.length < 30 || confirmCandles.length < 30) {
           throw new Error('Market snapshot is missing or incomplete');
         }
-        const marketSource = hosted ? snapshot.source : 'Binance';
+        const marketSource = hosted ? payload.intervals[tf].source : 'Binance';
 
         const closes = candles.map(c => c.close);
         const price = closes[closes.length - 1];
@@ -439,20 +462,27 @@
         score += hist > 0 ? 1 : -1;
         score += rsi > 52 ? 1 : (rsi < 48 ? -1 : 0);
 
-        const signal = score > 0
+        const candidate = score >= 3 ? 'LONG' : (score <= -3 ? 'SHORT' : 'NEUTRAL');
+        const confirmCloses = confirmCandles.map(c => c.close);
+        const confirmEma9 = calcEMA(confirmCloses, 9).pop();
+        const confirmEma21 = calcEMA(confirmCloses, 21).pop();
+        const confirmPrice = confirmCloses[confirmCloses.length - 1];
+        const trend = confirmEma9 > confirmEma21 && confirmPrice > confirmEma21
           ? 'LONG'
-          : score < 0
+          : confirmEma9 < confirmEma21 && confirmPrice < confirmEma21
             ? 'SHORT'
-            : app.lastSignal === 'LONG' || app.lastSignal === 'SHORT'
-              ? app.lastSignal
-              : ema9 >= ema21 ? 'LONG' : 'SHORT';
+            : 'NEUTRAL';
+        const signal = candidate !== 'NEUTRAL' && candidate === trend ? candidate : 'NEUTRAL';
 
-        const confidence = Math.min(95, Math.round((Math.abs(score) / 4) * 85 + 10));
+        const rawConfidence = Math.min(95, Math.round((Math.abs(score) / 4) * 85 + 10));
+        const confidence = signal === 'NEUTRAL'
+          ? Math.min(59, Math.round(rawConfidence * (candidate === 'NEUTRAL' ? 0.55 : 0.75)))
+          : rawConfidence;
 
         const updatedAt = hosted ? new Date(payload.updatedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
         $('feedStatus').textContent = app.liveConnected
-          ? `Live price via ${app.liveSource} • Indicators: ${marketSource} (${tf}, ${updatedAt})`
-          : `${marketSource} (${tf}) • Updated ${updatedAt}`;
+          ? `Live price via ${app.liveSource} • ${tf} + ${confirmTf} confirmation`
+          : `${marketSource} (${tf} + ${confirmTf} confirmation) • Updated ${updatedAt}`;
         updateLivePriceUI();
         $('confidenceVal').textContent = `${confidence}% (${signal})`;
         $('utTrailVal').textContent = `${ut.dir} @ $${ut.trail.toFixed(1)}`;

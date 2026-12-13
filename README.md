@@ -1,6 +1,6 @@
 # BTC Perps Live Signal Bot
 
-A mobile-friendly BTCUSDT perpetuals dashboard for 1m, 5m, 15m, and 1h timeframes. It calculates UT Bot ATR trailing stops, EMA 9/21, RSI 14, MACD, confidence, ATR-based levels, and paper PnL. The signal badge always displays the score's majority direction; ties retain the last direction or use the EMA trend for the initial call.
+A mobile-friendly BTCUSDT perpetuals dashboard for 1m, 5m, 15m, and 1h timeframes. It calculates UT Bot ATR trailing stops, EMA 9/21, RSI 14, MACD, confidence, ATR-based levels, and paper PnL. Calls require 3 of 4 indicators plus confirmation from the next higher timeframe; otherwise the signal is WAIT.
 
 ## Run locally
 
@@ -10,7 +10,7 @@ npm start
 
 Open `http://localhost:3000`.
 
-For live pricing, deploy the included `render.yaml` blueprint from the repository using Render. Render will provide a URL that serves the dashboard and its same-origin price endpoint. The free instance may sleep when idle and take a short time to wake.
+For live pricing, deploy the included `render.yaml` blueprint from the repository using Render. Render will provide a URL that serves the dashboard and its same-origin price endpoint, polled once per second. The free instance may sleep when idle and take a short time to wake.
 
 The GitHub Pages version (https://sadgya0-hue.github.io/Btc-/) remains available with a market snapshot refreshed about every five minutes; browser exchange connections may be blocked by some networks.
 

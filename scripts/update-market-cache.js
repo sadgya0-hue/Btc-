@@ -7,7 +7,8 @@ const intervals = {
   "1m": { binance: "1m", coinbase: 60 },
   "5m": { binance: "5m", coinbase: 300 },
   "15m": { binance: "15m", coinbase: 900 },
-  "1h": { binance: "1h", coinbase: 3600 }
+  "1h": { binance: "1h", coinbase: 3600 },
+  "4h": { binance: "4h", coinbase: 14400 }
 };
 
 function parseBinance(rows) {
