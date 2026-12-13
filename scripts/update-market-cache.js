@@ -8,7 +8,7 @@ const intervals = {
   "5m": { binance: "5m", coinbase: 300 },
   "15m": { binance: "15m", coinbase: 900 },
   "1h": { binance: "1h", coinbase: 3600 },
-  "4h": { binance: "4h", coinbase: 14400 }
+  "4h": { binance: "4h", coinbase: 3600 }
 };
 
 function parseBinance(rows) {
@@ -22,15 +22,31 @@ function parseBinance(rows) {
   }));
 }
 
-function parseCoinbase(rows) {
-  return rows.map(row => ({
+function parseCoinbase(rows, interval) {
+  const candles = rows.map(row => ({
     time: Number(row[0]) * 1000,
     low: Number(row[1]),
     high: Number(row[2]),
     open: Number(row[3]),
     close: Number(row[4]),
     volume: Number(row[5])
-  }));
+  })).sort((a, b) => a.time - b.time);
+  if (interval !== "4h") return candles;
+
+  const groups = new Map();
+  for (const candle of candles) {
+    const start = Math.floor(candle.time / 14400000) * 14400000;
+    const group = groups.get(start);
+    if (group) {
+      group.high = Math.max(group.high, candle.high);
+      group.low = Math.min(group.low, candle.low);
+      group.close = candle.close;
+      group.volume += candle.volume;
+    } else {
+      groups.set(start, { ...candle, time: start });
+    }
+  }
+  return Array.from(groups.values());
 }
 
 async function fetchCandles(interval, config) {
@@ -53,7 +69,7 @@ async function fetchCandles(interval, config) {
     {
       source: "Coinbase spot",
       url: `https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=${config.coinbase}`,
-      parse: parseCoinbase
+      parse: rows => parseCoinbase(rows, interval)
     }
   ];
 
@@ -65,6 +81,7 @@ async function fetchCandles(interval, config) {
       const rows = await response.json();
       if (!Array.isArray(rows) || rows.length < 30) throw new Error("Insufficient candle data");
       const candles = provider.parse(rows).sort((a, b) => a.time - b.time);
+      if (candles.length < 30) throw new Error("Insufficient normalized candle data");
       console.log(`${interval}: ${provider.source} (${candles.length} candles)`);
       return { source: provider.source, candles };
     } catch (error) {

@@ -21,23 +21,70 @@ async function fetchMarket(interval) {
   const cached = marketCache.get(interval);
   if (cached && now - cached.time < 3000) return cached.value;
 
-  const endpoints = [
-    `https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=${interval}&limit=100`,
-    `https://data-api.binance.vision/fapi/v1/klines?symbol=BTCUSDT&interval=${interval}&limit=100`,
-    `https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=${interval}&limit=100`
+  const coinbaseIntervals = {
+    "1m": 60,
+    "5m": 300,
+    "15m": 900,
+    "1h": 3600,
+    "4h": 3600
+  };
+  const providers = [
+    {
+      source: "Binance perpetual",
+      url: `https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=${interval}&limit=100`,
+      normalize: rows => rows
+    },
+    {
+      source: "Binance spot",
+      url: `https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=${interval}&limit=100`,
+      normalize: rows => rows
+    },
+    {
+      source: "Coinbase spot",
+      url: `https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=${coinbaseIntervals[interval]}`,
+      normalize: rows => {
+        const candles = rows.map(row => [
+          Number(row[0]) * 1000,
+          Number(row[3]),
+          Number(row[2]),
+          Number(row[1]),
+          Number(row[4]),
+          Number(row[5])
+        ]).sort((a, b) => a[0] - b[0]);
+        if (interval !== "4h") return candles;
+
+        const groups = new Map();
+        for (const [time, open, high, low, close, volume] of candles) {
+          const start = Math.floor(time / 14400000) * 14400000;
+          const candle = groups.get(start);
+          if (candle) {
+            candle[2] = Math.max(candle[2], high);
+            candle[3] = Math.min(candle[3], low);
+            candle[4] = close;
+            candle[5] += volume;
+          } else {
+            groups.set(start, [start, open, high, low, close, volume]);
+          }
+        }
+        return Array.from(groups.values());
+      }
+    }
   ];
 
   let lastError = "Unable to reach Binance";
-  for (const endpoint of endpoints) {
+  for (const provider of providers) {
     try {
-      const response = await fetch(endpoint, { signal: AbortSignal.timeout(8000) });
+      const response = await fetch(provider.url, { signal: AbortSignal.timeout(8000) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const value = await response.json();
-      if (!Array.isArray(value) || value.length === 0) throw new Error("Empty market response");
+      const rows = await response.json();
+      if (!Array.isArray(rows)) throw new Error("Invalid market response");
+      const candles = provider.normalize(rows);
+      if (candles.length < 30) throw new Error("Insufficient candle data");
+      const value = { source: provider.source, candles };
       marketCache.set(interval, { time: now, value });
       return value;
     } catch (error) {
-      lastError = error.message;
+      lastError = `${provider.source}: ${error.message}`;
     }
   }
   throw new Error(lastError);
@@ -104,7 +151,11 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 400, { error: "Unsupported interval" });
     }
     try {
-      return sendJson(res, 200, await fetchMarket(interval));
+      const market = await fetchMarket(interval);
+      return sendJson(res, 200, {
+        source: market.source,
+        candles: market.candles
+      });
     } catch (error) {
       return sendJson(res, 502, { error: error.message });
     }

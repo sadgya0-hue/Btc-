@@ -416,28 +416,38 @@
           payload = await response.json();
         }
 
-        async function getCandles(interval) {
-          if (hosted) return payload.intervals?.[interval]?.candles;
+        async function getMarket(interval) {
+          if (hosted) {
+            const snapshot = payload.intervals?.[interval];
+            return { candles: snapshot?.candles, source: snapshot?.source };
+          }
           const response = await fetch(`/api/market?interval=${interval}`, {
             cache: 'no-store',
             signal: AbortSignal.timeout(8000)
           });
-          if (!response.ok) throw new Error(`HTTP ${response.status} for ${interval}`);
-          return parseBinance(await response.json()).sort((a, b) => a.time - b.time);
+          if (!response.ok) {
+            const failure = await response.json().catch(() => ({}));
+            throw new Error(failure.error || `HTTP ${response.status} for ${interval}`);
+          }
+          const market = await response.json();
+          return {
+            candles: parseBinance(market.candles).sort((a, b) => a.time - b.time),
+            source: market.source
+          };
         }
 
-        const [rawCandles, rawConfirmCandles] = await Promise.all([
-          getCandles(tf),
-          getCandles(confirmTf)
+        const [market, confirmMarket] = await Promise.all([
+          getMarket(tf),
+          getMarket(confirmTf)
         ]);
-        const candles = rawCandles?.filter(c => c.time + durations[tf] <= Date.now()) || [];
-        const confirmCandles = rawConfirmCandles?.filter(
+        const candles = market.candles?.filter(c => c.time + durations[tf] <= Date.now()) || [];
+        const confirmCandles = confirmMarket.candles?.filter(
           c => c.time + durations[confirmTf] <= Date.now()
         ) || [];
         if (candles.length < 30 || confirmCandles.length < 30) {
           throw new Error('Market snapshot is missing or incomplete');
         }
-        const marketSource = hosted ? payload.intervals[tf].source : 'Binance';
+        const marketSource = market.source;
 
         const closes = candles.map(c => c.close);
         const price = closes[closes.length - 1];
@@ -504,6 +514,11 @@
         $('feedStatus').textContent = app.liveConnected
           ? `Live price via ${app.liveSource} • Indicator feed error: ${e.message}`
           : `Feed error: ${e.message}`;
+        $('signalBadge').textContent = 'WAIT';
+        $('signalBadge').className = 'pill neutral';
+        $('confidenceVal').textContent = '--% (WAIT)';
+        app.lastSignal = 'NEUTRAL';
+        updateSuggestedLevels();
         log(`Error: ${e.message}`);
       }
     }
