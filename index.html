@@ -71,14 +71,14 @@
       <div class="header">
         <div>
           <h1 class="title">BTCUSDT Perps Live Bot</h1>
-          <div class="sub" id="feedStatus">Initializing live Binance feed...</div>
+          <div class="sub" id="feedStatus">Connecting to live BTC price feed...</div>
         </div>
         <span class="pill neutral" id="signalBadge">SCANNING</span>
       </div>
 
       <div class="price-banner">
         <div>
-          <div class="metric-label">LIVE BTCUSDT MARK</div>
+          <div class="metric-label">LIVE BTC PRICE</div>
           <div class="price-main" id="livePrice">$--</div>
         </div>
         <div style="text-align: right;">
@@ -165,6 +165,11 @@
       timer: null,
       lastPrice: 0,
       lastSignal: 'NEUTRAL',
+      liveConnected: false,
+      liveSource: '',
+      marketSource: '',
+      reconnectTimer: null,
+      atr: 0,
       pos: null,
       realized: 0
     };
@@ -175,6 +180,93 @@
       const row = document.createElement('div');
       row.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
       $('logBox').prepend(row);
+    }
+
+    function updateLivePriceUI() {
+      $('livePrice').textContent = `$${app.lastPrice.toLocaleString(undefined, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1
+      })}`;
+    }
+
+    function updateSuggestedLevels() {
+      if (!app.lastPrice || !app.atr) return;
+      const short = app.lastSignal === 'SHORT';
+      const sl = short ? app.lastPrice + app.atr * 1.5 : app.lastPrice - app.atr * 1.5;
+      const tp = short ? app.lastPrice - app.atr * 3 : app.lastPrice + app.atr * 3;
+      $('levelsVal').textContent = `SL $${sl.toFixed(0)} / TP $${tp.toFixed(0)}`;
+    }
+
+    function connectLivePrice() {
+      const feeds = [
+        {
+          source: 'Binance perpetual mark',
+          url: 'wss://fstream.binance.com/ws/btcusdt@markPrice@1s',
+          getPrice: message => Number(message.p)
+        },
+        {
+          source: 'Binance spot',
+          url: 'wss://stream.binance.com:443/ws/btcusdt@trade',
+          getPrice: message => Number(message.p)
+        },
+        {
+          source: 'Coinbase BTC-USD',
+          url: 'wss://ws-feed.exchange.coinbase.com',
+          subscribe: socket => socket.send(JSON.stringify({
+            type: 'subscribe',
+            product_ids: ['BTC-USD'],
+            channels: ['ticker']
+          })),
+          getPrice: message => message.type === 'ticker' ? Number(message.price) : NaN
+        }
+      ];
+      let feedIndex = 0;
+
+      function connect() {
+        const feed = feeds[feedIndex];
+        let socket;
+        try {
+          socket = new WebSocket(feed.url);
+        } catch {
+          feedIndex = (feedIndex + 1) % feeds.length;
+          app.reconnectTimer = setTimeout(connect, 3000);
+          return;
+        }
+
+        app.liveConnected = false;
+        app.feedSocket = socket;
+        socket.onopen = () => {
+          if (feed.subscribe) feed.subscribe(socket);
+        };
+        socket.onmessage = event => {
+          let message;
+          try {
+            message = JSON.parse(event.data);
+          } catch {
+            return;
+          }
+          const price = feed.getPrice(message);
+          if (!Number.isFinite(price) || price <= 0) return;
+
+          app.liveConnected = true;
+          app.liveSource = feed.source;
+          app.lastPrice = price;
+          updateLivePriceUI();
+          updateSuggestedLevels();
+          updatePositionUI();
+          $('feedStatus').textContent = `Live price via ${feed.source} • Indicators: ${app.marketSource || 'loading'}`;
+        };
+        socket.onerror = () => socket.close();
+        socket.onclose = () => {
+          if (app.feedSocket !== socket) return;
+          app.liveConnected = false;
+          feedIndex = (feedIndex + 1) % feeds.length;
+          $('feedStatus').textContent = `Live feed disconnected; trying ${feeds[feedIndex].source}...`;
+          app.reconnectTimer = setTimeout(connect, 3000);
+        };
+      }
+
+      connect();
     }
 
     function calcEMA(arr, period) {
@@ -295,7 +387,9 @@
 
         const closes = candles.map(c => c.close);
         const price = closes[closes.length - 1];
-        app.lastPrice = price;
+        if (!app.liveConnected) app.lastPrice = price;
+        app.atr = calcATR(candles, 10);
+        app.marketSource = marketSource;
 
         const ema9 = calcEMA(closes, 9).pop();
         const ema21 = calcEMA(closes, 21).pop();
@@ -305,7 +399,7 @@
         const signalLine = calcEMA(macdLine, 9);
         const hist = macdLine[macdLine.length - 1] - signalLine[signalLine.length - 1];
         const rsi = calcRSI(closes, 14);
-        const atr = calcATR(candles, 10);
+        const atr = app.atr;
         const ut = calcUTBot(closes, atr, keyVal);
 
         let score = 0;
@@ -321,17 +415,15 @@
         const confidence = Math.min(95, Math.round((Math.abs(score) / 4) * 85 + 10));
 
         const updatedAt = hosted ? new Date(payload.updatedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
-        $('feedStatus').textContent = `${marketSource} (${tf}) • Updated ${updatedAt}`;
-        $('livePrice').textContent = `$${price.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
+        $('feedStatus').textContent = app.liveConnected
+          ? `Live price via ${app.liveSource} • Indicators: ${marketSource} (${tf}, ${updatedAt})`
+          : `${marketSource} (${tf}) • Updated ${updatedAt}`;
+        updateLivePriceUI();
         $('confidenceVal').textContent = `${confidence}% (${signal})`;
         $('utTrailVal').textContent = `${ut.dir} @ $${ut.trail.toFixed(1)}`;
         $('emaVal').textContent = `${ema9.toFixed(1)} / ${ema21.toFixed(1)}`;
         $('macdVal').textContent = `${hist >= 0 ? '+' : ''}${hist.toFixed(2)}`;
         $('rsiVal').textContent = rsi.toFixed(1);
-
-        const sl = signal === 'SHORT' ? price + atr * 1.5 : price - atr * 1.5;
-        const tp = signal === 'SHORT' ? price - atr * 3.0 : price + atr * 3.0;
-        $('levelsVal').textContent = `SL $${sl.toFixed(0)} / TP $${tp.toFixed(0)}`;
 
         const badge = $('signalBadge');
         badge.textContent = signal;
@@ -341,9 +433,12 @@
           log(`SIGNAL FLIP → ${signal} @ $${price.toFixed(1)} (Conf: ${confidence}%)`);
         }
         app.lastSignal = signal;
+        updateSuggestedLevels();
         updatePositionUI();
       } catch (e) {
-        $('feedStatus').textContent = `Feed error: ${e.message}`;
+        $('feedStatus').textContent = app.liveConnected
+          ? `Live price via ${app.liveSource} • Indicator feed error: ${e.message}`
+          : `Feed error: ${e.message}`;
         log(`Error: ${e.message}`);
       }
     }
@@ -368,8 +463,9 @@
       app.timer = setInterval(fetchAndEvaluate, 10000);
     }
 
-    log('Bot ready. Scanning BTCUSDT...');
+    log('Bot ready. Connecting live BTC price feed...');
     fetchAndEvaluate();
+    connectLivePrice();
     startTimer();
   </script>
 </body>

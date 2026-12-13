@@ -10,6 +10,6 @@ npm start
 
 Open `http://localhost:3000`.
 
-The server proxies public Binance perpetual-futures candle data and falls back to public spot candles if the futures endpoints are unavailable. The GitHub Pages dashboard (https://sadgya0-hue.github.io/Btc-/) refreshes its market snapshot about every five minutes and uses the same Binance/Coinbase fallbacks.
+The dashboard uses a direct WebSocket feed for live prices and paper PnL, preferring Binance perpetual mark price with Binance spot and Coinbase fallbacks. Candle-based indicators use public market snapshots refreshed about every five minutes. The GitHub Pages dashboard is at https://sadgya0-hue.github.io/Btc-/.
 
 This app does not place real trades or use an exchange account.make a bot with this
