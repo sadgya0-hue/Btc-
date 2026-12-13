@@ -273,58 +273,26 @@
       const keyVal = Math.max(0.1, Number($('utKey').value) || 1);
 
       try {
-        const granularity = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600 }[tf];
         const parseBinance = data => data.map(d => ({
           time: +d[0], open: +d[1], high: +d[2], low: +d[3], close: +d[4], vol: +d[5]
         }));
-        const endpoints = location.hostname.endsWith('github.io')
-          ? [
-              {
-                url: `https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=${tf}&limit=100`,
-                source: 'Binance perpetual',
-                parse: parseBinance
-              },
-              {
-                url: `https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=${tf}&limit=100`,
-                source: 'Binance spot',
-                parse: parseBinance
-              },
-              {
-                url: `https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=${tf}&limit=100`,
-                source: 'Binance spot',
-                parse: parseBinance
-              },
-              {
-                url: `https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=${granularity}`,
-                source: 'Coinbase spot',
-                parse: data => data.map(d => ({
-                  time: +d[0] * 1000, low: +d[1], high: +d[2], open: +d[3], close: +d[4], vol: +d[5]
-                }))
-              }
-            ]
-          : [{
-              url: `/api/market?interval=${tf}`,
-              source: 'Binance',
-              parse: parseBinance
-            }];
-        let candles;
-        let marketSource;
-        let lastError;
-        for (const endpoint of endpoints) {
-          try {
-            const res = await fetch(endpoint.url, { signal: AbortSignal.timeout(8000) });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = await res.json();
-            if (!Array.isArray(data) || data.length === 0) throw new Error('Empty market response');
-            candles = endpoint.parse(data).sort((a, b) => a.time - b.time);
-            if (candles.length < 30) throw new Error('Not enough candle data');
-            marketSource = endpoint.source;
-            break;
-          } catch (error) {
-            lastError = new Error(`${endpoint.source}: ${error.message}`);
-          }
+        const hosted = location.hostname.endsWith('github.io');
+        const marketUrl = hosted
+          ? new URL('market.json', location.href)
+          : new URL(`/api/market?interval=${tf}`, location.origin);
+        if (hosted) marketUrl.searchParams.set('t', Date.now());
+        const res = await fetch(marketUrl, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = await res.json();
+        const snapshot = hosted ? payload.intervals?.[tf] : null;
+        const candles = hosted
+          ? snapshot?.candles
+          : parseBinance(payload).sort((a, b) => a.time - b.time);
+        if (!Array.isArray(candles) || candles.length < 30) {
+          throw new Error('Market snapshot is missing or incomplete');
         }
-        if (!candles) throw lastError || new Error('Unable to fetch market data');
+        const marketSource = hosted ? snapshot.source : 'Binance';
+
         const closes = candles.map(c => c.close);
         const price = closes[closes.length - 1];
         app.lastPrice = price;
@@ -352,7 +320,8 @@
 
         const confidence = Math.min(95, Math.round((Math.abs(score) / 4) * 85 + 10));
 
-        $('feedStatus').textContent = `Live ${marketSource} (${tf}) • ${new Date().toLocaleTimeString()}`;
+        const updatedAt = hosted ? new Date(payload.updatedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
+        $('feedStatus').textContent = `${marketSource} (${tf}) • Updated ${updatedAt}`;
         $('livePrice').textContent = `$${price.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
         $('confidenceVal').textContent = `${confidence}% (${signal})`;
         $('utTrailVal').textContent = `${ut.dir} @ $${ut.trail.toFixed(1)}`;

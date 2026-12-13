@@ -3,6 +3,8 @@ name: Deploy dashboard to GitHub Pages
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -27,6 +29,10 @@ jobs:
           curl --fail --location --silent --show-error \
             "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_REF_NAME}/index.html" \
             --output public/index.html
+          curl --fail --location --silent --show-error \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_REF_NAME}/scripts/update-market-cache.js" \
+            --output /tmp/update-market-cache.js
+          node /tmp/update-market-cache.js public/market.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
