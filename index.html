@@ -239,7 +239,7 @@
     </div>
 
     <div class="disclaimer">
-      Round calls are evaluated during the first 30 seconds of each UTC 5-minute window and require aligned 1m/5m/15m trends, at least 75% indicator agreement, adequate ATR, and non-flat price deltas. The displayed confidence is a heuristic agreement score, not calibrated odds. Paper trading only; no real orders are placed.
+      Qualified calls require aligned 1m/5m/15m trends, at least 75% indicator agreement, adequate ATR, and non-flat price deltas. If that is not ready by 30 seconds, the best available direction is issued as LOW CONF; missing feed/data or Lockdown can still block a call before the entry cutoff. Confidence is heuristic, not calibrated odds. Paper trading only.
     </div>
   </div>
 
@@ -360,8 +360,8 @@
         if (app.lockdown) {
           window.reason = 'Lockdown enabled; call blocked until reset.';
           window.closed = true;
-        } else if (elapsed > callWindow) {
-          window.reason = `No call: entry signal was not ready in the first ${callWindow / 1000} seconds.`;
+        } else if (now >= entryCutoff) {
+          window.reason = `NO CALL: entry cutoff passed; ${app.roundAnalysisReason || 'signal data was unavailable.'}`;
           window.closed = true;
           log(`5M NO CALL • ${window.reason}`);
         } else if (!window.startPrice) {
@@ -370,14 +370,24 @@
           window.reason = 'No call yet: live price feed is offline or stale.';
         } else if (!app.roundAnalysis || now - app.roundAnalysisAt > 20000) {
           window.reason = `No call yet: ${app.roundAnalysisReason || 'multi-timeframe data is stale.'}`;
-        } else if (!app.roundAnalysis.direction) {
-          window.reason = `NO CALL: ${app.roundAnalysis.reason}`;
-          if (elapsed >= callWindow) window.closed = true;
         } else {
-          window.direction = app.roundAnalysis.direction;
-          window.confidence = app.roundAnalysis.confidence;
-          window.reason = `Signal agreement ${window.confidence}% (heuristic, not a probability); entry locked for this window.`;
-          log(`5M CALL ${window.direction} @ $${window.startPrice.toFixed(2)} (${window.confidence}% agreement)`);
+          const qualified = Boolean(app.roundAnalysis.direction);
+          const fallbackReady = elapsed >= callWindow && app.roundAnalysis.fallbackDirection;
+          if (qualified || fallbackReady) {
+            window.direction = qualified
+              ? app.roundAnalysis.direction
+              : app.roundAnalysis.fallbackDirection;
+            window.confidence = qualified
+              ? app.roundAnalysis.confidence
+              : app.roundAnalysis.fallbackConfidence;
+            window.quality = qualified ? 'QUALIFIED' : 'LOW CONF';
+            window.reason = qualified
+              ? `${window.quality} call: ${window.confidence}% heuristic agreement; entry locked for this window.`
+              : `LOW CONF fallback after ${callWindow / 1000}s: ${app.roundAnalysis.reason} Best-available direction issued.`;
+            log(`5M CALL ${window.direction} @ $${window.startPrice.toFixed(2)} (${window.quality}, ${window.confidence}% agreement)`);
+          } else {
+            window.reason = `NO CALL yet: ${app.roundAnalysis.reason}`;
+          }
         }
       }
 
@@ -385,7 +395,7 @@
       if (window.direction) {
         callBadge.textContent = window.direction;
         callBadge.className = `round-call ${window.direction === 'UP' ? 'long' : 'short'}`;
-        $('roundConfidenceVal').textContent = `Model confidence: ${window.confidence}%*`;
+        $('roundConfidenceVal').textContent = `${window.quality} • heuristic agreement: ${window.confidence}%`;
       } else {
         callBadge.textContent = 'NO CALL';
         callBadge.className = 'round-call neutral';
@@ -619,7 +629,11 @@
       for (const interval of ['1m', '5m', '15m']) {
         const candles = candlesByInterval[interval];
         if (!candles || candles.length < 30) {
-          return { direction: null, reason: `${interval} candle data is incomplete.` };
+          return {
+            direction: null,
+            fallbackDirection: null,
+            reason: `${interval} candle data is incomplete.`
+          };
         }
         const closes = candles.map(candle => candle.close);
         const ema9 = calcEMA(closes, 9).at(-1);
@@ -642,34 +656,16 @@
       }
 
       const volatility = snapshots['1m'].atr / roundStartPrice;
-      if (!Number.isFinite(volatility) || volatility < 0.00004) {
-        return { direction: null, reason: 'Choppy/flat market: 1m ATR is below the volatility floor.' };
-      }
-      if (volatility > 0.004) {
-        return { direction: null, reason: 'Volatility shock: 1m ATR is above the call safety limit.' };
-      }
-
       const roundDelta5 = (delta5Price - roundStartPrice) / roundStartPrice;
       const roundDelta15 = (delta15Price - roundStartPrice) / roundStartPrice;
-      if (!Number.isFinite(roundDelta5) || !Number.isFinite(roundDelta15)) {
-        return { direction: null, reason: 'Data feed issue: 5m or 15m delta is unavailable.' };
-      }
-      const delta5Threshold = Math.max(0.00002, volatility * 0.05);
-      const delta15Threshold = Math.max(0.00004, volatility * 0.1);
-      const delta5 = Math.abs(roundDelta5) >= delta5Threshold ? Math.sign(roundDelta5) : 0;
-      const delta15 = Math.abs(roundDelta15) >= delta15Threshold ? Math.sign(roundDelta15) : 0;
-      if (!delta5 || !delta15) {
-        return {
-          direction: null,
-          reason: `Choppy/flat move from round open (5m ${(roundDelta5 * 100).toFixed(3)}%, 15m ${(roundDelta15 * 100).toFixed(3)}%); waiting for delta agreement.`,
-          roundDelta5,
-          roundDelta15,
-          snapshots
-        };
-      }
-
       const rsi1 = snapshots['1m'].rsi;
       const rsiVote = rsi1 >= 55 ? 1 : rsi1 <= 45 ? -1 : 0;
+      const delta5Threshold = Math.max(0.00002, volatility * 0.05);
+      const delta15Threshold = Math.max(0.00004, volatility * 0.1);
+      const delta5 = Number.isFinite(roundDelta5) && Math.abs(roundDelta5) >= delta5Threshold
+        ? Math.sign(roundDelta5) : 0;
+      const delta15 = Number.isFinite(roundDelta15) && Math.abs(roundDelta15) >= delta15Threshold
+        ? Math.sign(roundDelta15) : 0;
       const votes = [
         snapshots['1m'].trend,
         snapshots['5m'].trend,
@@ -680,38 +676,60 @@
         delta5,
         delta15
       ];
-      const trendVotes = votes.slice(0, 3);
-      if (!trendVotes.every(vote => vote !== 0 && vote === trendVotes[0])) {
-        return {
-          direction: null,
-          reason: 'Multi-timeframe disagreement: 1m, 5m, and 15m EMA trend must agree.'
-        };
-      }
-
       const bullish = votes.filter(vote => vote > 0).length;
       const bearish = votes.filter(vote => vote < 0).length;
+      let fallbackDirection = bullish > bearish ? 'UP' : bearish > bullish ? 'DOWN' : null;
+      if (!fallbackDirection) {
+        const oneMinuteEmaSlope = snapshots['1m'].ema9 - snapshots['1m'].ema21;
+        const oneMinuteMacd = snapshots['1m'].macdHist;
+        const roundMove = Number.isFinite(roundDelta5) ? roundDelta5 : 0;
+        fallbackDirection = oneMinuteEmaSlope !== 0
+          ? oneMinuteEmaSlope > 0 ? 'UP' : 'DOWN'
+          : oneMinuteMacd !== 0
+            ? oneMinuteMacd > 0 ? 'UP' : 'DOWN'
+            : roundMove !== 0 ? roundMove > 0 ? 'UP' : 'DOWN' : 'UP';
+      }
+      const fallbackAgreement = Math.round(
+        Math.max(bullish, bearish, votes.length / 2) / votes.length * 100
+      );
+      const blocked = reason => ({
+        direction: null,
+        fallbackDirection,
+        fallbackConfidence: Math.min(59, fallbackAgreement),
+        confidence: fallbackAgreement,
+        reason,
+        roundDelta5,
+        roundDelta15,
+        volatility,
+        snapshots
+      });
+
+      if (!Number.isFinite(volatility) || volatility < 0.00004) {
+        return blocked('Choppy/flat market: 1m ATR is below the volatility floor.');
+      }
+      if (volatility > 0.004) {
+        return blocked('Volatility shock: 1m ATR is above the call safety limit.');
+      }
+      if (!Number.isFinite(roundDelta5) || !Number.isFinite(roundDelta15)) {
+        return blocked('Data feed issue: 5m or 15m delta is unavailable.');
+      }
+      if (!delta5 || !delta15) {
+        return blocked(`Choppy/flat move from round open (5m ${(roundDelta5 * 100).toFixed(3)}%, 15m ${(roundDelta15 * 100).toFixed(3)}%); waiting for delta agreement.`);
+      }
+
+      const trendVotes = votes.slice(0, 3);
+      if (!trendVotes.every(vote => vote !== 0 && vote === trendVotes[0])) {
+        return blocked('Multi-timeframe disagreement: 1m, 5m, and 15m EMA trend must agree.');
+      }
+
       const direction = bullish > bearish ? 'UP' : bearish > bullish ? 'DOWN' : null;
       const aligned = direction === 'UP' ? bullish : bearish;
       const confidence = Math.round(aligned / votes.length * 100);
       if (!direction || direction !== (trendVotes[0] > 0 ? 'UP' : 'DOWN')) {
-        return {
-          direction: null,
-          confidence,
-          reason: 'Low confidence: indicator votes conflict with the aligned timeframe trend.',
-          roundDelta5,
-          roundDelta15,
-          snapshots
-        };
+        return blocked('Low confidence: indicator votes conflict with the aligned timeframe trend.');
       }
       if (confidence < 75) {
-        return {
-          direction: null,
-          confidence,
-          reason: `Low confidence: ${confidence}% signal agreement is below the 75% threshold.`,
-          roundDelta5,
-          roundDelta15,
-          snapshots
-        };
+        return blocked(`Low confidence: ${confidence}% signal agreement is below the 75% threshold.`);
       }
 
       return {
