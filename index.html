@@ -195,6 +195,7 @@
       lastRoundResult: '--',
       latestDecision: null,
       lastPriceAt: 0,
+      roundCandle: null,
       atr: 0,
       pos: null,
       realized: 0
@@ -246,44 +247,53 @@
       }
 
       const withinStartWindow = now - roundStart <= 30000;
-      const freshDecision = app.latestDecision && now - app.latestDecision.evaluatedAt <= 30000;
       const freshPrice = app.liveConnected && now - app.lastPriceAt <= 3000;
       const roundCandle = app.roundCandle;
       if (
         !app.currentRound &&
         app.lastRoundStart !== roundStart &&
         withinStartWindow &&
-        freshDecision &&
-        freshPrice &&
-        roundCandle?.time === roundStart &&
-        Number.isFinite(roundCandle.open) &&
-        roundCandle.open > 0
+        freshPrice
       ) {
         const decision = app.latestDecision;
-        const direction = decision.score > 0
-          ? 'UP'
-          : decision.score < 0
-            ? 'DOWN'
-            : decision.trend === 'LONG'
-              ? 'UP'
-              : decision.trend === 'SHORT'
-                ? 'DOWN'
-                : decision.ema9 >= decision.ema21 ? 'UP' : 'DOWN';
-        const confidence = decision.confirmed
-          ? Math.min(95, decision.rawConfidence + 5)
-          : Math.min(59, decision.rawConfidence);
-        const quality = decision.confirmed ? 'CONFIRMED' : 'LOW CONF';
+        const candleOpen = roundCandle?.time === roundStart &&
+          Number.isFinite(roundCandle.open) &&
+          roundCandle.open > 0
+          ? roundCandle.open
+          : app.lastPrice;
+        let direction;
+        let confidence;
+        let quality;
+        if (decision) {
+          direction = decision.score > 0
+            ? 'UP'
+            : decision.score < 0
+              ? 'DOWN'
+              : decision.trend === 'LONG'
+                ? 'UP'
+                : decision.trend === 'SHORT'
+                  ? 'DOWN'
+                  : decision.ema9 >= decision.ema21 ? 'UP' : 'DOWN';
+          confidence = decision.confirmed
+            ? Math.min(95, decision.rawConfidence + 5)
+            : Math.min(59, decision.rawConfidence);
+          quality = decision.confirmed ? 'CONFIRMED' : 'LOW CONF';
+        } else {
+          direction = app.lastPrice >= candleOpen ? 'UP' : 'DOWN';
+          confidence = 50;
+          quality = 'LIVE';
+        }
         app.currentRound = {
           startTime: roundStart,
           endsAt: roundStart + duration,
-          startPrice: roundCandle.open,
+          startPrice: candleOpen,
           direction,
           confidence,
           quality,
           settled: false
         };
         app.lastRoundStart = roundStart;
-        log(`5M CALL ${direction} @ $${roundCandle.open.toFixed(2)} (${confidence}% ${quality})`);
+        log(`5M CALL ${direction} @ $${candleOpen.toFixed(2)} (${confidence}% ${quality})`);
       }
 
       const callBadge = $('roundCallVal');
