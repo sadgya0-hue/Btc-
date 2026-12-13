@@ -383,7 +383,7 @@
             window.quality = qualified ? 'QUALIFIED' : 'LOW CONF';
             window.reason = qualified
               ? `${window.quality} call: ${window.confidence}% heuristic agreement; entry locked for this window.`
-              : `LOW CONF fallback after ${callWindow / 1000}s: ${app.roundAnalysis.reason} Best-available direction issued.`;
+              : `LOW CONF fallback after ${callWindow / 1000}s: ${app.roundAnalysis.reason} Direction uses ${app.roundAnalysis.fallbackReason}.`;
             log(`5M CALL ${window.direction} @ $${window.startPrice.toFixed(2)} (${window.quality}, ${window.confidence}% agreement)`);
           } else {
             window.reason = `NO CALL yet: ${app.roundAnalysis.reason}`;
@@ -679,15 +679,24 @@
       const bullish = votes.filter(vote => vote > 0).length;
       const bearish = votes.filter(vote => vote < 0).length;
       let fallbackDirection = bullish > bearish ? 'UP' : bearish > bullish ? 'DOWN' : null;
+      let fallbackReason = 'majority of available indicator votes';
       if (!fallbackDirection) {
         const oneMinuteEmaSlope = snapshots['1m'].ema9 - snapshots['1m'].ema21;
         const oneMinuteMacd = snapshots['1m'].macdHist;
         const roundMove = Number.isFinite(roundDelta5) ? roundDelta5 : 0;
-        fallbackDirection = oneMinuteEmaSlope !== 0
-          ? oneMinuteEmaSlope > 0 ? 'UP' : 'DOWN'
-          : oneMinuteMacd !== 0
-            ? oneMinuteMacd > 0 ? 'UP' : 'DOWN'
-            : roundMove !== 0 ? roundMove > 0 ? 'UP' : 'DOWN' : 'UP';
+        if (oneMinuteEmaSlope !== 0) {
+          fallbackDirection = oneMinuteEmaSlope > 0 ? 'UP' : 'DOWN';
+          fallbackReason = '1m EMA slope tie-break';
+        } else if (oneMinuteMacd !== 0) {
+          fallbackDirection = oneMinuteMacd > 0 ? 'UP' : 'DOWN';
+          fallbackReason = '1m MACD tie-break';
+        } else if (roundMove !== 0) {
+          fallbackDirection = roundMove > 0 ? 'UP' : 'DOWN';
+          fallbackReason = 'round-open delta tie-break';
+        } else {
+          fallbackDirection = 'UP';
+          fallbackReason = 'all indicators neutral; deterministic UP tie-break, not directional evidence';
+        }
       }
       const fallbackAgreement = Math.round(
         Math.max(bullish, bearish, votes.length / 2) / votes.length * 100
@@ -696,6 +705,7 @@
         direction: null,
         fallbackDirection,
         fallbackConfidence: Math.min(59, fallbackAgreement),
+        fallbackReason,
         confidence: fallbackAgreement,
         reason,
         roundDelta5,
