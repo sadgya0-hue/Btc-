@@ -1,6 +1,6 @@
 # BTC Perps Live Signal Bot
 
-A mobile-friendly BTCUSDT perpetuals dashboard for 1m, 5m, 15m, and 1h timeframes. It calculates UT Bot ATR trailing stops, EMA 9/21, RSI 14, MACD, confidence, ATR-based levels, and paper PnL. Calls require 3 of 4 indicators plus confirmation from the next higher timeframe; otherwise the signal is WAIT.
+A mobile-friendly BTCUSDT perpetuals dashboard for 1m, 5m, 15m, and 1h timeframes. It calculates UT Bot ATR trailing stops, EMA 9/21, RSI 14, MACD, confidence, ATR-based levels, and paper PnL. 1m calls need 2 of 4 indicators plus 5m confirmation; longer timeframes need 3 of 4 plus next-timeframe confirmation. Otherwise the signal is WAIT. Paper positions close automatically after 10 minutes.
 
 ## Run locally
 

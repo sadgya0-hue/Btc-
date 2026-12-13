@@ -129,7 +129,7 @@
           <div class="metric-val" id="levelsVal">--</div>
         </div>
         <div class="metric">
-          <div class="metric-label">Paper Position ($100 Margin)</div>
+          <div class="metric-label">Paper Position ($100 Margin; 10m max)</div>
           <div class="metric-val" id="paperPosVal">FLAT ($0.00)</div>
         </div>
       </div>
@@ -369,7 +369,10 @@
       const total = app.realized + unrealized;
       const sign = total >= 0 ? '+' : '';
       if (app.pos) {
-        $('paperPosVal').textContent = `${app.pos.side} @ ${app.pos.entry.toFixed(1)} (${lev}x) | ${sign}$${total.toFixed(2)}`;
+        const remaining = Math.max(0, app.pos.closesAt - Date.now());
+        const minutes = Math.floor(remaining / 60000);
+        const seconds = Math.floor((remaining % 60000) / 1000).toString().padStart(2, '0');
+        $('paperPosVal').textContent = `${app.pos.side} @ ${app.pos.entry.toFixed(1)} (${lev}x) | ${sign}$${total.toFixed(2)} | ${minutes}:${seconds}`;
       } else {
         $('paperPosVal').textContent = `FLAT | Realized: ${sign}$${total.toFixed(2)}`;
       }
@@ -379,19 +382,29 @@
       if (!app.lastPrice) return;
       if (app.pos) closePaper();
       const lev = Math.max(1, Number($('levInput').value) || 20);
-      app.pos = { side, entry: app.lastPrice, margin: 100 };
+      const position = {
+        side,
+        entry: app.lastPrice,
+        margin: 100,
+        closesAt: Date.now() + 10 * 60 * 1000
+      };
+      app.pos = position;
+      position.timeout = setTimeout(() => {
+        if (app.pos === position) closePaper('10-minute time limit');
+      }, 10 * 60 * 1000);
       log(`OPEN ${side} @ $${app.lastPrice.toFixed(1)} (${lev}x)`);
       updatePositionUI();
     }
 
-    function closePaper() {
+    function closePaper(reason = 'manual') {
       if (!app.pos || !app.lastPrice) return;
       const lev = Math.max(1, Number($('levInput').value) || 20);
       const move = (app.lastPrice - app.pos.entry) / app.pos.entry;
       const signed = app.pos.side === 'LONG' ? move : -move;
       const pnl = app.pos.margin * lev * signed;
       app.realized += pnl;
-      log(`CLOSE ${app.pos.side} @ $${app.lastPrice.toFixed(1)} (${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)})`);
+      clearTimeout(app.pos.timeout);
+      log(`CLOSE ${app.pos.side} @ $${app.lastPrice.toFixed(1)} (${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}) — ${reason}`);
       app.pos = null;
       updatePositionUI();
     }
@@ -472,7 +485,10 @@
         score += hist > 0 ? 1 : -1;
         score += rsi > 52 ? 1 : (rsi < 48 ? -1 : 0);
 
-        const candidate = score >= 3 ? 'LONG' : (score <= -3 ? 'SHORT' : 'NEUTRAL');
+        const requiredScore = tf === '1m' ? 2 : 3;
+        const candidate = score >= requiredScore
+          ? 'LONG'
+          : (score <= -requiredScore ? 'SHORT' : 'NEUTRAL');
         const confirmCloses = confirmCandles.map(c => c.close);
         const confirmEma9 = calcEMA(confirmCloses, 9).pop();
         const confirmEma21 = calcEMA(confirmCloses, 21).pop();
