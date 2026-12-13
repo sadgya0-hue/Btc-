@@ -87,6 +87,25 @@
         </div>
       </div>
 
+      <div class="grid-2">
+        <div class="metric">
+          <div class="metric-label">NEXT 5-MINUTE CALL</div>
+          <div class="metric-val"><span class="pill neutral" id="roundCallVal">WAITING</span></div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">ROUND START PRICE</div>
+          <div class="metric-val" id="roundEntryVal">--</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">TIME TO SETTLEMENT</div>
+          <div class="metric-val" id="roundClockVal">--</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">LAST ROUND RESULT</div>
+          <div class="metric-val" id="roundResultVal">--</div>
+        </div>
+      </div>
+
       <div class="controls">
         <div>
           <label for="tfSelect">Timeframe</label>
@@ -170,6 +189,12 @@
       liveSource: '',
       marketSource: '',
       reconnectTimer: null,
+      roundTimer: null,
+      currentRound: null,
+      lastRoundStart: null,
+      lastRoundResult: '--',
+      latestDecision: null,
+      lastPriceAt: 0,
       atr: 0,
       pos: null,
       realized: 0
@@ -188,6 +213,96 @@
         minimumFractionDigits: 1,
         maximumFractionDigits: 1
       })}`;
+    }
+
+    function formatCountdown(milliseconds) {
+      const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
+      return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    }
+
+    function updateFiveMinuteRound() {
+      const now = Date.now();
+      const duration = 5 * 60 * 1000;
+      const roundStart = Math.floor(now / duration) * duration;
+
+      if (app.currentRound && !app.currentRound.settled && now >= app.currentRound.endsAt) {
+        if (app.liveConnected && now - app.lastPriceAt <= 5000) {
+          const result = app.lastPrice > app.currentRound.startPrice
+            ? 'UP'
+            : app.lastPrice < app.currentRound.startPrice ? 'DOWN' : 'FLAT';
+          const outcome = result === 'FLAT'
+            ? 'PUSH'
+            : result === app.currentRound.direction ? 'WIN' : 'LOSS';
+          app.lastRoundResult = `${outcome} • ${result} • $${app.lastPrice.toFixed(2)}`;
+          log(`5M RESULT ${app.currentRound.direction}: ${outcome} @ $${app.lastPrice.toFixed(2)}`);
+        } else {
+          app.lastRoundResult = 'NO RESULT • live price unavailable';
+        }
+        app.currentRound.settled = true;
+      }
+
+      if (app.currentRound && app.currentRound.startTime < roundStart) {
+        app.currentRound = null;
+      }
+
+      const withinStartWindow = now - roundStart <= 30000;
+      const freshDecision = app.latestDecision && now - app.latestDecision.evaluatedAt <= 30000;
+      const freshPrice = app.liveConnected && now - app.lastPriceAt <= 3000;
+      const roundCandle = app.roundCandle;
+      if (
+        !app.currentRound &&
+        app.lastRoundStart !== roundStart &&
+        withinStartWindow &&
+        freshDecision &&
+        freshPrice &&
+        roundCandle?.time === roundStart &&
+        Number.isFinite(roundCandle.open) &&
+        roundCandle.open > 0
+      ) {
+        const decision = app.latestDecision;
+        const direction = decision.score > 0
+          ? 'UP'
+          : decision.score < 0
+            ? 'DOWN'
+            : decision.trend === 'LONG'
+              ? 'UP'
+              : decision.trend === 'SHORT'
+                ? 'DOWN'
+                : decision.ema9 >= decision.ema21 ? 'UP' : 'DOWN';
+        const confidence = decision.confirmed
+          ? Math.min(95, decision.rawConfidence + 5)
+          : Math.min(59, decision.rawConfidence);
+        const quality = decision.confirmed ? 'CONFIRMED' : 'LOW CONF';
+        app.currentRound = {
+          startTime: roundStart,
+          endsAt: roundStart + duration,
+          startPrice: roundCandle.open,
+          direction,
+          confidence,
+          quality,
+          settled: false
+        };
+        app.lastRoundStart = roundStart;
+        log(`5M CALL ${direction} @ $${roundCandle.open.toFixed(2)} (${confidence}% ${quality})`);
+      }
+
+      const callBadge = $('roundCallVal');
+      if (app.currentRound && app.currentRound.startTime === roundStart) {
+        const suffix = app.currentRound.settled ? ' • SETTLED' : '';
+        callBadge.textContent = `${app.currentRound.direction} • ${app.currentRound.quality} • ${app.currentRound.confidence}%${suffix}`;
+        callBadge.className = `pill ${app.currentRound.direction === 'UP' ? 'long' : 'short'}`;
+        $('roundEntryVal').textContent = `$${app.currentRound.startPrice.toFixed(2)} • ${new Date(app.currentRound.startTime).toLocaleTimeString()}`;
+        $('roundClockVal').textContent = app.currentRound.settled
+          ? 'Settled'
+          : `Expires in ${formatCountdown(app.currentRound.endsAt - now)}`;
+      } else {
+        const nextStart = roundStart + duration;
+        callBadge.textContent = app.liveConnected ? 'NEXT CALL' : 'LIVE PRICE REQUIRED';
+        callBadge.className = 'pill neutral';
+        $('roundEntryVal').textContent = `Next start ${new Date(nextStart).toLocaleTimeString()}`;
+        $('roundClockVal').textContent = `Starts in ${formatCountdown(nextStart - now)}`;
+      }
+      $('roundResultVal').textContent = app.lastRoundResult;
     }
 
     function updateSuggestedLevels() {
@@ -218,9 +333,11 @@
             app.liveConnected = true;
             app.liveSource = quote.source;
             app.lastPrice = price;
+            app.lastPriceAt = Date.now();
             updateLivePriceUI();
             updateSuggestedLevels();
             updatePositionUI();
+            updateFiveMinuteRound();
             $('feedStatus').textContent = `Live price via ${quote.source} • Updated ${new Date(quote.updatedAt).toLocaleTimeString()}`;
           } catch (error) {
             app.liveConnected = false;
@@ -287,9 +404,11 @@
           app.liveConnected = true;
           app.liveSource = feed.source;
           app.lastPrice = price;
+          app.lastPriceAt = Date.now();
           updateLivePriceUI();
           updateSuggestedLevels();
           updatePositionUI();
+          updateFiveMinuteRound();
           $('feedStatus').textContent = `Live price via ${feed.source} • Indicators: ${app.marketSource || 'loading'}`;
         };
         socket.onerror = () => socket.close();
@@ -449,13 +568,22 @@
           };
         }
 
-        const [market, confirmMarket] = await Promise.all([
-          getMarket(tf),
-          getMarket(confirmTf)
+        const marketRequests = new Map();
+        const getCachedMarket = interval => {
+          if (!marketRequests.has(interval)) marketRequests.set(interval, getMarket(interval));
+          return marketRequests.get(interval);
+        };
+        const [market, confirmMarket, roundMarket] = await Promise.all([
+          getCachedMarket(tf),
+          getCachedMarket(confirmTf),
+          getCachedMarket('5m')
         ]);
+        const now = Date.now();
+        const roundStart = Math.floor(now / durations['5m']) * durations['5m'];
+        app.roundCandle = roundMarket.candles?.find(c => c.time === roundStart) || null;
         const candles = market.candles?.filter(c => c.time + durations[tf] <= Date.now()) || [];
         const confirmCandles = confirmMarket.candles?.filter(
-          c => c.time + durations[confirmTf] <= Date.now()
+          c => c.time + durations[confirmTf] <= now
         ) || [];
         if (candles.length < 30 || confirmCandles.length < 30) {
           throw new Error('Market snapshot is missing or incomplete');
@@ -510,6 +638,16 @@
         const confidenceLabel = signal === 'NEUTRAL'
           ? 'WAIT'
           : confirmed ? 'CONFIRMED' : 'LOW CONF';
+        app.latestDecision = {
+          score,
+          candidate,
+          trend,
+          confirmed,
+          rawConfidence,
+          ema9,
+          ema21,
+          evaluatedAt: Date.now()
+        };
 
         const updatedAt = hosted ? new Date(payload.updatedAt).toLocaleTimeString() : new Date().toLocaleTimeString();
         $('feedStatus').textContent = app.liveConnected
@@ -532,6 +670,7 @@
         app.lastSignal = signal;
         updateSuggestedLevels();
         updatePositionUI();
+        updateFiveMinuteRound();
       } catch (e) {
         $('feedStatus').textContent = app.liveConnected
           ? `Live price via ${app.liveSource} • Indicator feed error: ${e.message}`
@@ -568,6 +707,7 @@
     log('Bot ready. Connecting live BTC price feed...');
     fetchAndEvaluate();
     connectLivePrice();
+    app.roundTimer = setInterval(updateFiveMinuteRound, 250);
     startTimer();
   </script>
 </body>
